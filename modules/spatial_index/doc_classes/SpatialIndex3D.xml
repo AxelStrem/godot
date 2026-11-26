@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="SpatialIndex3D" inherits="Node" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Finds tracked [Node3D]s near a point, using a uniform grid.
+	</brief_description>
+	<description>
+		Keeps a set of [Node3D]s in a uniform grid of cells, so that "what is within this radius" and "what is nearest" are answered by visiting only nearby cells instead of every node. Tracked nodes are read from once per physics frame (see [member auto_refresh]): a node that moves needs no extra call.
+		Each tracked node carries a bit [code]mask[/code] the game defines (an allegiance, "resource", and so on). A query only finds nodes whose mask shares a bit with the query's mask.
+		A [member cell_size] component of [code]0[/code] makes that axis ignored: it is not divided into cells and is left out of every distance. [code]Vector3(8, 0, 8)[/code] searches the XZ plane of a top-down game whatever the nodes' heights.
+		A node that is freed is dropped by itself. A node taken out of the tree stays tracked but is not found by queries until it is back in the tree; call [method untrack] to forget it.
+		[codeblock]
+		var index := SpatialIndex3D.new()
+		index.cell_size = Vector3(10, 0, 10)
+		add_child(index)
+		index.track(enemy, 1 &lt;&lt; 0)
+		index.track(ally, 1 &lt;&lt; 1)
+		# Enemies within 30 m of the player, ignoring height:
+		var near := index.query_radius(player.global_position, 30.0, 1 &lt;&lt; 0)
+		[/codeblock]
+		Not thread-safe: use it from the main thread.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="clear">
+			<return type="void" />
+			<description>
+				Stops tracking every node.
+			</description>
+		</method>
+		<method name="get_mask" qualifiers="const">
+			<return type="int" />
+			<param index="0" name="node" type="Node3D" />
+			<description>
+				Returns the mask [param node] is tracked with.
+			</description>
+		</method>
+		<method name="get_tracked_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of tracked nodes, including any freed since the last [method refresh].
+			</description>
+		</method>
+		<method name="is_tracked" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="node" type="Node3D" />
+			<description>
+				Returns [code]true[/code] if [param node] is tracked.
+			</description>
+		</method>
+		<method name="query_k_nearest" qualifiers="const">
+			<return type="Node3D[]" />
+			<param index="0" name="center" type="Vector3" />
+			<param index="1" name="k" type="int" />
+			<param index="2" name="mask" type="int" default="4294967295" />
+			<param index="3" name="max_radius" type="float" default="inf" />
+			<param index="4" name="exclude" type="Node3D" default="null" />
+			<description>
+				Returns up to [param k] tracked nodes nearest to [param center], nearest first, among those whose mask shares a bit with [param mask] and that are within [param max_radius]. [param exclude] is never returned; pass the caller to leave itself out.
+			</description>
+		</method>
+		<method name="query_nearest" qualifiers="const">
+			<return type="Node3D" />
+			<param index="0" name="center" type="Vector3" />
+			<param index="1" name="mask" type="int" default="4294967295" />
+			<param index="2" name="max_radius" type="float" default="inf" />
+			<param index="3" name="exclude" type="Node3D" default="null" />
+			<description>
+				Returns the tracked node nearest to [param center] whose mask shares a bit with [param mask], within [param max_radius], or [code]null[/code] if there is none. [param exclude] is never returned.
+			</description>
+		</method>
+		<method name="query_radius" qualifiers="const">
+			<return type="Node3D[]" />
+			<param index="0" name="center" type="Vector3" />
+			<param index="1" name="radius" type="float" />
+			<param index="2" name="mask" type="int" default="4294967295" />
+			<param index="3" name="exclude" type="Node3D" default="null" />
+			<description>
+				Returns every tracked node within [param radius] of [param center] whose mask shares a bit with [param mask], in no particular order. [param exclude] is never returned.
+			</description>
+		</method>
+		<method name="refresh">
+			<return type="void" />
+			<description>
+				Reads the position of every tracked node now and drops freed ones. Done every physics frame while [member auto_refresh] is on; call it to query positions changed since, such as right after spawning.
+			</description>
+		</method>
+		<method name="set_mask">
+			<return type="void" />
+			<param index="0" name="node" type="Node3D" />
+			<param index="1" name="mask" type="int" />
+			<description>
+				Changes the mask [param node] is tracked with, for instance when a unit changes sides.
+			</description>
+		</method>
+		<method name="track">
+			<return type="void" />
+			<param index="0" name="node" type="Node3D" />
+			<param index="1" name="mask" type="int" default="1" />
+			<description>
+				Starts tracking [param node] with [param mask]. If it is tracked already, only its mask changes.
+			</description>
+		</method>
+		<method name="untrack">
+			<return type="void" />
+			<param index="0" name="node" type="Node3D" />
+			<description>
+				Stops tracking [param node]. Does nothing if it is not tracked.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="auto_refresh" type="bool" setter="set_auto_refresh" getter="is_auto_refresh" default="true">
+			If [code]true[/code], the positions of tracked nodes are read once per physics frame, during this node's internal physics processing. Nodes that move later in the same frame are seen at their new positions on the next frame, or after [method refresh].
+		</member>
+		<member name="cell_size" type="Vector3" setter="set_cell_size" getter="get_cell_size" default="Vector3(10, 10, 10)">
+			The size of a grid cell along each axis. A component of [code]0[/code] ignores that axis entirely: it is not divided and does not count in distances. A size near the usual query radius works well.
+		</member>
+	</members>
+</class>
