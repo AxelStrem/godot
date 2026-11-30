@@ -412,12 +412,14 @@ void RasterizerCanvasGLES3::canvas_render_items(RID p_to_render_target, Item *p_
 
 	while (ci) {
 		if (ci->copy_back_buffer && canvas_group_owner == nullptr) {
-			backbuffer_copy = true;
-
 			if (ci->copy_back_buffer->full) {
+				backbuffer_copy = true;
 				back_buffer_rect = Rect2();
-			} else {
-				back_buffer_rect = ci->copy_back_buffer->rect;
+			} else if (ci->copy_back_buffer->screen_rect.has_area()) {
+				// The rect is in the item's local space, screen_rect is it transformed and clipped to the render target.
+				// An empty screen_rect means nothing is visible to copy; passing Rect2() would copy the whole target.
+				backbuffer_copy = true;
+				back_buffer_rect = ci->copy_back_buffer->screen_rect;
 			}
 		}
 
