@@ -5794,7 +5794,11 @@ void RenderingDevice::draw_list_bind_uniform_set(DrawListID p_list, RID p_unifor
 	ERR_FAIL_COND(!draw_list.active);
 
 	const UniformSet *uniform_set = uniform_set_owner.get_or_null(p_uniform_set);
-	ERR_FAIL_NULL(uniform_set);
+	if (unlikely(uniform_set == nullptr)) {
+		// This is raised from inside renderer passes, with no script stack, so name what was being drawn.
+		const Shader *shader = shader_owner.get_or_null(draw_list.state.pipeline_shader);
+		ERR_FAIL_MSG(vformat("Uniform set for set index %d is %s (bound pipeline shader: \"%s\").", p_index, p_uniform_set.is_null() ? "null" : "invalid or already freed", shader ? shader->name : String("none")));
+	}
 
 	if (p_index > draw_list.state.set_count) {
 		draw_list.state.set_count = p_index;

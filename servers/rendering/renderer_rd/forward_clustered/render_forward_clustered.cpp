@@ -562,6 +562,13 @@ void RenderForwardClustered::_render_list_template(RenderingDevice::DrawListID p
 			}
 
 			if (xforms_uniform_set.is_valid() && prev_xforms_uniform_set != xforms_uniform_set) {
+#ifdef DEBUG_ENABLED
+				if (unlikely(!RD::get_singleton()->uniform_set_is_valid(xforms_uniform_set))) {
+					// Say whose transforms these were: the set was freed under an instance that was not updated afterwards.
+					const RSE::InstanceType base_type = surf->owner->data->base_type;
+					ERR_PRINT(vformat("Stale transforms uniform set of a %s instance (base RID %d, pass mode %d).", base_type == RSE::INSTANCE_MULTIMESH ? "multimesh" : (base_type == RSE::INSTANCE_PARTICLES ? "particles" : "skinned mesh"), (int64_t)surf->owner->data->base.get_id(), (int)p_params->pass_mode));
+				}
+#endif
 				RD::get_singleton()->draw_list_bind_uniform_set(draw_list, xforms_uniform_set, TRANSFORMS_UNIFORM_SET);
 				prev_xforms_uniform_set = xforms_uniform_set;
 			}
