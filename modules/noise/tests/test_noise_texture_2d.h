@@ -289,22 +289,22 @@ TEST_CASE("[NoiseTexture2D][SceneTree] Normal map format matches height precisio
 		MessageQueue::get_singleton()->flush();
 	}
 
-	SUBCASE("FORMAT_L16 -> FORMAT_RGB16") {
-		tester->set_expected_normal_map_format(Image::FORMAT_RGB16);
+	SUBCASE("FORMAT_L16 -> FORMAT_RGBA16") {
+		tester->set_expected_normal_map_format(Image::FORMAT_RGBA16);
 		noise_texture->set_image_format(Image::FORMAT_L16);
 		noise_texture->connect_changed(callable_mp(tester.ptr(), &NoiseTextureTester::check_normal_map));
 		MessageQueue::get_singleton()->flush();
 	}
 
-	SUBCASE("FORMAT_LH -> FORMAT_RGBH") {
-		tester->set_expected_normal_map_format(Image::FORMAT_RGBH);
+	SUBCASE("FORMAT_LH -> FORMAT_RGBAH") {
+		tester->set_expected_normal_map_format(Image::FORMAT_RGBAH);
 		noise_texture->set_image_format(Image::FORMAT_LH);
 		noise_texture->connect_changed(callable_mp(tester.ptr(), &NoiseTextureTester::check_normal_map));
 		MessageQueue::get_singleton()->flush();
 	}
 
-	SUBCASE("FORMAT_LF -> FORMAT_RGBF") {
-		tester->set_expected_normal_map_format(Image::FORMAT_RGBF);
+	SUBCASE("FORMAT_LF -> FORMAT_RGBAF") {
+		tester->set_expected_normal_map_format(Image::FORMAT_RGBAF);
 		noise_texture->set_image_format(Image::FORMAT_LF);
 		noise_texture->connect_changed(callable_mp(tester.ptr(), &NoiseTextureTester::check_normal_map));
 		MessageQueue::get_singleton()->flush();

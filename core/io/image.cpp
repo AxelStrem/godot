@@ -2436,6 +2436,15 @@ void Image::bump_map_to_normal_map(float bump_scale, Format p_target_format) {
 			case FORMAT_RGBF:
 				pixel_size = 12;
 				break;
+			// Formats with alpha are offered because most GPUs cannot sample 3-channel
+			// 16/32-bit textures, which the renderer would otherwise convert on upload.
+			case FORMAT_RGBA16:
+			case FORMAT_RGBAH:
+				pixel_size = 8;
+				break;
+			case FORMAT_RGBAF:
+				pixel_size = 16;
+				break;
 			default:
 				WARN_PRINT_ONCE(vformat("Unsupported target format '%s' for bump_map_to_normal_map(). Falling back to FORMAT_RGBA8.", format_names[p_target_format]));
 				supported = false;
@@ -2529,6 +2538,27 @@ void Image::bump_map_to_normal_map(float bump_scale, Format p_target_format) {
 					dst[0] = nx;
 					dst[1] = ny;
 					dst[2] = nz;
+				} break;
+				case FORMAT_RGBA16: {
+					uint16_t *dst = reinterpret_cast<uint16_t *>(write_ptr_bytes) + index * 4;
+					dst[0] = uint16_t(CLAMP(Math::round(nx * 65535.0f), 0.0, 65535.0));
+					dst[1] = uint16_t(CLAMP(Math::round(ny * 65535.0f), 0.0, 65535.0));
+					dst[2] = uint16_t(CLAMP(Math::round(nz * 65535.0f), 0.0, 65535.0));
+					dst[3] = 65535;
+				} break;
+				case FORMAT_RGBAH: {
+					uint16_t *dst = reinterpret_cast<uint16_t *>(write_ptr_bytes) + index * 4;
+					dst[0] = Math::make_half_float(nx);
+					dst[1] = Math::make_half_float(ny);
+					dst[2] = Math::make_half_float(nz);
+					dst[3] = Math::make_half_float(1.0f);
+				} break;
+				case FORMAT_RGBAF: {
+					float *dst = reinterpret_cast<float *>(write_ptr_bytes) + index * 4;
+					dst[0] = nx;
+					dst[1] = ny;
+					dst[2] = nz;
+					dst[3] = 1.0f;
 				} break;
 				default:
 					// Already handled above.
