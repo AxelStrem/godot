@@ -67,7 +67,8 @@
 			<param index="0" name="bump_scale" type="float" default="1.0" />
 			<param index="1" name="format" type="int" enum="Image.Format" default="5" />
 			<description>
-				Converts a bump map to a normal map. A bump map provides a height offset per-pixel, while a normal map provides a normal direction per pixel. The optional [param format] lets you pick the precision of the generated normal map, for example [constant FORMAT_RGB16] or [constant FORMAT_RGBF].
+				Converts a bump map to a normal map. A bump map provides a height offset per-pixel, while a normal map provides a normal direction per pixel. The optional [param format] lets you pick the precision of the generated normal map, for example [constant FORMAT_RGBA16] or [constant FORMAT_RGBAF]. Supported formats are [constant FORMAT_RGB8], [constant FORMAT_RGBA8], [constant FORMAT_RGB16], [constant FORMAT_RGBA16], [constant FORMAT_RGBH], [constant FORMAT_RGBAH], [constant FORMAT_RGBF] and [constant FORMAT_RGBAF]; others fall back to [constant FORMAT_RGBA8].
+				[b]Note:[/b] Most GPUs cannot sample the 3-channel 16-bit and 32-bit formats, which are then converted to their 4-channel counterparts when uploaded to a texture. Prefer the formats with alpha for normal maps that are rendered.
 			</description>
 		</method>
 		<method name="clear_mipmaps">

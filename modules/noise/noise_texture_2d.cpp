@@ -41,11 +41,11 @@ static bool noise_texture_is_supported_height_format(Image::Format p_format) {
 static Image::Format noise_texture_normal_map_format(Image::Format p_height_format) {
 	switch (p_height_format) {
 		case Image::FORMAT_L16:
-			return Image::FORMAT_RGB16;
+			return Image::FORMAT_RGBA16;
 		case Image::FORMAT_LH:
-			return Image::FORMAT_RGBH;
+			return Image::FORMAT_RGBAH;
 		case Image::FORMAT_LF:
-			return Image::FORMAT_RGBF;
+			return Image::FORMAT_RGBAF;
 		default:
 			return Image::FORMAT_RGBA8;
 	}
