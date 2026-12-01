@@ -1210,6 +1210,8 @@ RID TextureStorage::texture_create_from_native_handle(RS::TextureType p_type, Im
 
 		case Image::FORMAT_RGB8:
 			format = RD::DATA_FORMAT_R8G8B8_UNORM;
+			break;
+
 		case Image::FORMAT_L16:
 			format = RD::DATA_FORMAT_R16_UNORM;
 			break;
@@ -1224,7 +1226,6 @@ RID TextureStorage::texture_create_from_native_handle(RS::TextureType p_type, Im
 			break;
 		case Image::FORMAT_LF:
 			format = RD::DATA_FORMAT_R32_SFLOAT;
-			break;
 			break;
 
 		case Image::FORMAT_RGBA8:
