@@ -70,7 +70,11 @@ void WindowsTerminalLogger::logv(const char *p_format, va_list p_list, bool p_er
 	WriteFile(h, cstr_buf.ptr(), cstr_buf.length(), &written, nullptr);
 
 #ifdef DEBUG_ENABLED
-	FlushFileBuffers(h);
+	// Data written to a disk file is already in the OS cache and survives a crash,
+	// flushing it to disk on every line stalls the calling thread.
+	if (GetFileType(h) != FILE_TYPE_DISK) {
+		FlushFileBuffers(h);
+	}
 #endif
 }
 
