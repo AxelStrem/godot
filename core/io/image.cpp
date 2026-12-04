@@ -90,6 +90,7 @@ const char *Image::format_names[Image::FORMAT_MAX] = {
 	"RGBA16Int",
 	"ASTC_6x6",
 	"ASTC_6x6_HDR",
+	// Custom formats. Must stay in step with the tail of the Format enum.
 	"Lum16",
 	"LumAlpha16",
 	"LumHalf",
