@@ -3054,11 +3054,35 @@ RDD::FenceID RenderingDeviceDriverVulkan::fence_create() {
 	return FenceID(fence);
 }
 
+// GPU waits are made in slices of this length, warning at each one, and give up after the limit.
+static constexpr uint64_t GPU_WAIT_SLICE_MS = 5000;
+static constexpr uint64_t GPU_WAIT_LIMIT_MS = 60000;
+
 Error RenderingDeviceDriverVulkan::fence_wait(FenceID p_fence) {
 	Fence *fence = (Fence *)(p_fence.id);
 	VkResult fence_status = vkGetFenceStatus(vk_device, fence->vk_fence);
 	if (fence_status == VK_NOT_READY) {
-		VkResult err = vkWaitForFences(vk_device, 1, &fence->vk_fence, VK_TRUE, UINT64_MAX);
+		// Wait in slices rather than forever, so that a GPU hang which never reports a lost device
+		// says where it is in the log instead of freezing the thread silently.
+		uint64_t waited_ms = 0;
+		VkResult err = vkWaitForFences(vk_device, 1, &fence->vk_fence, VK_TRUE, GPU_WAIT_SLICE_MS * 1000000);
+		while (err == VK_TIMEOUT) {
+			waited_ms += GPU_WAIT_SLICE_MS;
+			String queue_desc = fence->queue_signaled_from != nullptr ? vformat(" (queue family %d, index %d)", fence->queue_signaled_from->queue_family, fence->queue_signaled_from->queue_index) : String();
+			WARN_PRINT(vformat("Vulkan fence 0x%s%s has not signaled after %d ms; the GPU may be hung.", String::num_uint64((uint64_t)fence->vk_fence, 16), queue_desc, waited_ms));
+			if (waited_ms == GPU_WAIT_SLICE_MS) {
+				print_lost_device_info();
+			}
+			if (waited_ms >= GPU_WAIT_LIMIT_MS) {
+				err = VK_ERROR_DEVICE_LOST;
+				break;
+			}
+			err = vkWaitForFences(vk_device, 1, &fence->vk_fence, VK_TRUE, GPU_WAIT_SLICE_MS * 1000000);
+		}
+		if (err == VK_ERROR_DEVICE_LOST) {
+			print_lost_device_info();
+			CRASH_NOW_MSG(vformat("Vulkan device was lost or stopped responding while waiting for a fence (waited %d ms). This could be due to a driver issue, a hardware issue, or the driver resetting itself because it was unresponsive for too long (TDR).", waited_ms));
+		}
 		ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, FAILED, vformat("Couldn't wait for Vulkan fence (VkResult error %d).", err));
 	}
 
@@ -4062,7 +4086,29 @@ RDD::FramebufferID RenderingDeviceDriverVulkan::swap_chain_acquire_framebuffer(C
 	swap_chain->command_queues_acquired.push_back(command_queue);
 	swap_chain->command_queues_acquired_semaphores.push_back(semaphore_index);
 
-	err = device_functions.AcquireNextImageKHR(vk_device, swap_chain->vk_swapchain, UINT64_MAX, semaphore, VK_NULL_HANDLE, &swap_chain->image_index);
+	// Wait in slices rather than forever, for the same reason as fence_wait().
+	uint64_t waited_ms = 0;
+	err = device_functions.AcquireNextImageKHR(vk_device, swap_chain->vk_swapchain, GPU_WAIT_SLICE_MS * 1000000, semaphore, VK_NULL_HANDLE, &swap_chain->image_index);
+	while (err == VK_TIMEOUT) {
+		waited_ms += GPU_WAIT_SLICE_MS;
+		WARN_PRINT(vformat("Vulkan swapchain image not acquired after %d ms; the GPU or the presentation engine may be hung.", waited_ms));
+		if (waited_ms == GPU_WAIT_SLICE_MS) {
+			print_lost_device_info();
+		}
+		if (waited_ms >= GPU_WAIT_LIMIT_MS) {
+			// A swapchain may legitimately hold its images back (a minimized window, the compositor), so
+			// skip the frame rather than crash. A timeout leaves the semaphore unsignaled, so it is free again.
+			swap_chain->command_queues_acquired.remove_at(swap_chain->command_queues_acquired.size() - 1);
+			swap_chain->command_queues_acquired_semaphores.remove_at(swap_chain->command_queues_acquired_semaphores.size() - 1);
+			command_queue->free_image_semaphores.push_back(semaphore_index);
+			ERR_FAIL_V_MSG(FramebufferID(), vformat("Couldn't acquire a Vulkan swapchain image in %d ms; skipping the frame.", waited_ms));
+		}
+		err = device_functions.AcquireNextImageKHR(vk_device, swap_chain->vk_swapchain, GPU_WAIT_SLICE_MS * 1000000, semaphore, VK_NULL_HANDLE, &swap_chain->image_index);
+	}
+	if (err == VK_ERROR_DEVICE_LOST) {
+		print_lost_device_info();
+		CRASH_NOW_MSG("Vulkan device was lost while acquiring a swapchain image. This could be due to a driver issue, a hardware issue, or the driver resetting itself because it was unresponsive for too long (TDR).");
+	}
 	if (err == VK_ERROR_OUT_OF_DATE_KHR) {
 		// Out of date leaves the semaphore in a signaled state that will never finish, so it's necessary to recreate it.
 		bool semaphore_recreated = _recreate_image_semaphore(command_queue, semaphore_index, true);
