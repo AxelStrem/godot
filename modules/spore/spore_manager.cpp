@@ -1207,6 +1207,20 @@ void SporeManager::_init_bfs_neighbors() {
 }
 
 void SporeManager::add_cell(const Vector3i &p_grid_key, const Vector3 &p_world_pos, int p_chamber_id) {
+	_init_bfs_neighbors();
+	_add_cell_internal(p_grid_key, p_world_pos, p_chamber_id);
+}
+
+void SporeManager::add_cells(const TypedArray<Vector3i> &p_grid_keys, const PackedVector3Array &p_world_positions, int p_chamber_id) {
+	ERR_FAIL_COND_MSG(p_grid_keys.size() != p_world_positions.size(), "add_cells: grid_keys and world_positions differ in size.");
+	_init_bfs_neighbors();
+	const Vector3 *positions = p_world_positions.ptr();
+	for (int i = 0; i < p_grid_keys.size(); i++) {
+		_add_cell_internal(p_grid_keys[i], positions[i], p_chamber_id);
+	}
+}
+
+void SporeManager::_add_cell_internal(const Vector3i &p_grid_key, const Vector3 &p_world_pos, int p_chamber_id) {
 	Cell *existing = _cells.getptr(p_grid_key);
 	if (existing) {
 		// Update chamber_id for boundary cells that belong to a later chamber.
@@ -1243,12 +1257,15 @@ void SporeManager::add_cell(const Vector3i &p_grid_key, const Vector3 &p_world_p
 	// New cell may give existing visited neighbours a new unvisited
 	// neighbour.  Add those neighbours to the frontier set so the
 	// next BFS extension can seed from them directly.
-	_init_bfs_neighbors();
+	const bool record_for_pending = _bfs_phase == BfsPhase::SEED || _bfs_phase == BfsPhase::EXPAND;
 	for (const Vector3i &n : _bfs_neighbors) {
 		Vector3i nk = p_grid_key + n;
 		const Cell *nc = _cells.getptr(nk);
 		if (nc && !nc->blocked_by_ward && nc->depth >= 0) {
 			_frontier_set.insert(nk);
+			if (record_for_pending) {
+				_bfs_frontier_adds.push_back(nk);
+			}
 		}
 	}
 }
@@ -1292,22 +1309,42 @@ float SporeManager::get_chamber_speed(int p_chamber_id) const {
 // ---- BFS flood-fill ----
 
 void SporeManager::_run_bfs_incremental(float p_target_depth) {
+	// The callers that change depths before extending (the ward handlers,
+	// propagate_depths) finish a pending run before their changes, so this
+	// is normally a no-op; it only keeps a new run from dropping one.
+	_bfs_finish_pending();
+	_bfs_begin(p_target_depth);
+	_bfs_step(0);
+}
+
+void SporeManager::_bfs_clear_state() {
+	_bfs_phase = BfsPhase::NONE;
+	_bfs_seed_keys.clear();
+	_bfs_seed_pos = 0;
+	_bfs_queue.clear();
+	_bfs_head = 0;
+	_bfs_seed_end = 0;
+	_bfs_frontier_pos = 0;
+	_bfs_visited.clear();
+	_bfs_frontier_adds.clear();
+	_bfs_min_assigned = INT32_MAX;
+	_bfs_seed_floor = INT32_MAX;
+}
+
+void SporeManager::_bfs_begin(float p_target_depth) {
+	_bfs_clear_state();
 	if (_cells.is_empty()) {
 		return;
 	}
 
 	_init_bfs_neighbors();
+	_bfs_target = p_target_depth;
 
 	// Collect seeds: entry cells (depth 0) and frontier cells
 	// at depths ≤ p_target_depth that are already visited.
-	// BFS processes one wave at a time until all cells with
-	// depth ≤ p_target_depth are assigned.
-	struct BfsFrontier {
-		Vector3i key;
-		int depth;
-	};
-	Vector<BfsFrontier> wave;
-	HashSet<Vector3i> visited;
+	// The queue then holds every cell the run visits, in the order the
+	// old wave-by-wave loop visited them: each wave was appended after
+	// the one before, so one FIFO queue processes them identically.
 
 	// Seed from the manual start cell (if set) at depth 0.
 	// This takes priority over entry-cell seeding — used when the
@@ -1316,15 +1353,15 @@ void SporeManager::_run_bfs_incremental(float p_target_depth) {
 		Cell *sc = _cells.getptr(_start_cell);
 		if (sc && !sc->blocked_by_ward) {
 			sc->depth = 0;
-			wave.push_back({ _start_cell, 0 });
-			visited.insert(_start_cell);
+			_bfs_queue.push_back({ _start_cell, 0 });
+			_bfs_visited.insert(_start_cell);
 		}
 	}
 
 	// Seed from entry cells of the first non-empty chamber.
 	// Subsequent chambers are reached by the BFS flowing through
 	// the connected cell graph from previous chambers.
-	if (!_has_start_cell || wave.is_empty()) {
+	if (!_has_start_cell || _bfs_queue.is_empty()) {
 		// Collect chambers in sorted order.
 		Vector<int32_t> chambers;
 		for (const auto &E : _entry_cells) {
@@ -1343,87 +1380,92 @@ void SporeManager::_run_bfs_incremental(float p_target_depth) {
 					continue;
 				}
 				c->depth = 0;
-				wave.push_back({ key, 0 });
-				visited.insert(key);
+				_bfs_queue.push_back({ key, 0 });
+				_bfs_visited.insert(key);
 			}
 			break; // Only seed from the first non-empty chamber.
 		}
 	}
 
-	// Seed from the incrementally maintained frontier set.
-	// This replaces the old O(cells × 124) full scan — we only check
-	// cells that are KNOWN to have unvisited neighbours.
-	int frontier_seeded = 0;
-	int frontier_skipped_dead = 0;
-	int frontier_skipped_blocked = 0;
-	int frontier_skipped_depth_neg = 0;
-	int frontier_skipped_depth_oob = 0;
-	int frontier_skipped_no_neighbor = 0;
-	if (!_frontier_set.is_empty()) {
-		for (const Vector3i &key : _frontier_set) {
-			if (visited.has(key)) {
+	// The frontier set is checked entry by entry in the SEED phase, which
+	// may span calls, so take its keys as they are now.  The lowest depth
+	// among them bounds what the frontier seeds can assign while they
+	// wait; the start and entry cells are left out of that bound, since
+	// their neighbours have long had depth 1 and a bound of 1 would make
+	// every run finish at once.
+	_bfs_seed_keys.reserve(_frontier_set.size());
+	const int target = (int)p_target_depth;
+	for (const Vector3i &key : _frontier_set) {
+		_bfs_seed_keys.push_back(key);
+		const Cell *c = _cells.getptr(key);
+		if (c && !_bfs_visited.has(key) && !c->dead && !c->blocked_by_ward && c->depth >= 0 && c->depth <= target && c->depth + 1 < _bfs_seed_floor) {
+			_bfs_seed_floor = c->depth + 1;
+		}
+	}
+	_bfs_phase = BfsPhase::SEED;
+}
+
+// Works on the pending run, at most p_budget cells (0 = no limit).
+// Returns true once no run is pending.
+bool SporeManager::_bfs_step(int p_budget) {
+	int used = 0;
+	const int target = (int)_bfs_target;
+
+	if (_bfs_phase == BfsPhase::SEED) {
+		// Seed from the incrementally maintained frontier set.
+		// This replaces the old O(cells × 124) full scan — we only check
+		// cells that are KNOWN to have unvisited neighbours.
+		while (_bfs_seed_pos < _bfs_seed_keys.size()) {
+			if (p_budget > 0 && used >= p_budget) {
+				return false;
+			}
+			const Vector3i key = _bfs_seed_keys[_bfs_seed_pos++];
+			if (_bfs_visited.has(key)) {
 				continue;
 			}
 			const Cell *cell_ref = _cells.getptr(key);
-			if (!cell_ref) {
+			if (!cell_ref || cell_ref->dead || cell_ref->blocked_by_ward || cell_ref->depth < 0 || cell_ref->depth > target) {
 				continue;
 			}
-			if (cell_ref->dead) {
-				frontier_skipped_dead++;
-				continue;
-			}
-			if (cell_ref->blocked_by_ward) {
-				frontier_skipped_blocked++;
-				continue;
-			}
-			if (cell_ref->depth < 0) {
-				frontier_skipped_depth_neg++;
-				continue;
-			}
-			if (cell_ref->depth > (int)p_target_depth) {
-				frontier_skipped_depth_oob++;
-				continue;
-			}
+			used++;
 			// Verify it still has at least one unvisited neighbour
 			// (ward changes may have invalidated it).
-			bool still_frontier = false;
 			for (const Vector3i &n : _bfs_neighbors) {
-				Vector3i nk = key + n;
-				const Cell *nc = _cells.getptr(nk);
+				const Cell *nc = _cells.getptr(key + n);
 				if (nc && !nc->blocked_by_ward && nc->depth < 0) {
-					still_frontier = true;
+					_bfs_queue.push_back({ key, cell_ref->depth });
+					_bfs_visited.insert(key);
 					break;
 				}
 			}
-			if (still_frontier) {
-				wave.push_back({ key, cell_ref->depth });
-				visited.insert(key);
-				frontier_seeded++;
-			} else {
-				frontier_skipped_no_neighbor++;
-			}
 		}
+		_bfs_seed_end = _bfs_queue.size();
+		if (_bfs_queue.is_empty()) {
+			// Nothing to extend from: leave depths and _frontier_set as they are.
+			_bfs_clear_state();
+			return true;
+		}
+		_bfs_phase = BfsPhase::EXPAND;
 	}
 
-	if (wave.is_empty()) {
-		return;
-	}
-
-	// Run BFS waves until we hit p_target_depth or run out of cells.
-	while (!wave.is_empty()) {
-		Vector<BfsFrontier> next_wave;
-		bool reached_target = true;
-
-		for (const BfsFrontier &f : wave) {
-			int nd = f.depth + 1;
-			if (nd > (int)p_target_depth) {
-				reached_target = false;
+	if (_bfs_phase == BfsPhase::EXPAND) {
+		// Run the BFS until no queued cell is below p_target_depth.
+		while (_bfs_head < _bfs_queue.size()) {
+			const BfsEntry f = _bfs_queue[_bfs_head];
+			const int nd = f.depth + 1;
+			if (nd > target) {
+				_bfs_head++;
 				continue;
 			}
+			if (p_budget > 0 && used >= p_budget) {
+				return false;
+			}
+			_bfs_head++;
+			used++;
 
 			for (const Vector3i &n : _bfs_neighbors) {
 				Vector3i nk = f.key + n;
-				if (visited.has(nk)) {
+				if (_bfs_visited.has(nk)) {
 					continue;
 				}
 				Cell *c = _cells.getptr(nk);
@@ -1432,41 +1474,88 @@ void SporeManager::_run_bfs_incremental(float p_target_depth) {
 				}
 				if (c->depth < 0 || c->depth > nd) {
 					c->depth = nd;
-					visited.insert(nk);
-					next_wave.push_back({ nk, nd });
+					_bfs_visited.insert(nk);
+					_bfs_queue.push_back({ nk, nd });
+					if (nd < _bfs_min_assigned) {
+						_bfs_min_assigned = nd;
+					}
 				}
 			}
 		}
 
-		wave = next_wave;
-		if (reached_target && next_wave.is_empty()) {
-			break;
+		// Every depth of the run is assigned: the sweep list can take them
+		// now, even if the frontier rebuild below goes on in later calls.
+		_bfs_computed_depth = _bfs_target;
+		_bfs_global_max_depth = MAX(_bfs_global_max_depth, _bfs_target);
+		_sweep_dirty = true;
+
+		_frontier_set.clear();
+		for (const Vector3i &key : _bfs_frontier_adds) {
+			_frontier_set.insert(key);
 		}
+		_bfs_frontier_adds.clear();
+		_bfs_phase = BfsPhase::FRONTIER;
 	}
 
-	_bfs_computed_depth = p_target_depth;
-	_bfs_global_max_depth = MAX(_bfs_global_max_depth, p_target_depth);
-	_sweep_dirty = true;
-
-	// Rebuild _frontier_set from the visited set (cells touched in
-	// this BFS run only, NOT the whole cell graph).  Any visited cell
-	// that still has an unvisited neighbour is a frontier candidate.
-	_frontier_set.clear();
-	for (const Vector3i &key : visited) {
-		const Cell *cell_ref = _cells.getptr(key);
-		if (!cell_ref || cell_ref->dead || cell_ref->blocked_by_ward || cell_ref->depth < 0) {
-			continue;
-		}
-		for (const Vector3i &n : _bfs_neighbors) {
-			Vector3i nk = key + n;
-			const Cell *nc = _cells.getptr(nk);
-			if (nc && !nc->blocked_by_ward && nc->depth < 0) {
-				_frontier_set.insert(key);
-				break;
+	if (_bfs_phase == BfsPhase::FRONTIER) {
+		// Rebuild _frontier_set from the cells this run visited (the queue,
+		// in visit order), NOT the whole cell graph.  Any visited cell
+		// that still has an unvisited neighbour is a frontier candidate.
+		while (_bfs_frontier_pos < _bfs_queue.size()) {
+			if (p_budget > 0 && used >= p_budget) {
+				return false;
+			}
+			const Vector3i key = _bfs_queue[_bfs_frontier_pos++].key;
+			const Cell *cell_ref = _cells.getptr(key);
+			if (!cell_ref || cell_ref->dead || cell_ref->blocked_by_ward || cell_ref->depth < 0) {
+				continue;
+			}
+			used++;
+			for (const Vector3i &n : _bfs_neighbors) {
+				const Cell *nc = _cells.getptr(key + n);
+				if (nc && !nc->blocked_by_ward && nc->depth < 0) {
+					_frontier_set.insert(key);
+					break;
+				}
 			}
 		}
+		_bfs_clear_state();
 	}
+	return true;
+}
 
+void SporeManager::_bfs_finish_pending() {
+	if (_bfs_phase != BfsPhase::NONE) {
+		_bfs_step(0);
+	}
+}
+
+// Whether a pending run has to be finished in this call: the sweep list is
+// only rebuilt once the run has assigned every depth, so the sweep must not
+// reach the depths it is still assigning.  The margin covers the depth
+// noise, which lets a cell activate up to its amplitude early, and a call's
+// worth of sweep advance.
+bool SporeManager::_bfs_must_finish() const {
+	if (_bfs_phase == BfsPhase::NONE) {
+		return false;
+	}
+	const float horizon = _sweep + BFS_LOOKAHEAD * 0.5f;
+	// Where advance_sweeps() would start a regular extension, which it
+	// cannot while a run is pending.
+	if (horizon > _bfs_computed_depth) {
+		return true;
+	}
+	int32_t floor = INT32_MAX;
+	if (_bfs_phase == BfsPhase::SEED) {
+		floor = _bfs_seed_floor;
+	} else if (_bfs_phase == BfsPhase::EXPAND) {
+		floor = _bfs_min_assigned;
+		if (_bfs_head < _bfs_seed_end) {
+			floor = MIN(floor, _bfs_seed_floor);
+		}
+	}
+	// In the FRONTIER phase every depth is in the sweep list already.
+	return floor != INT32_MAX && horizon + _depth_noise_amplitude >= (float)floor;
 }
 
 void SporeManager::_run_clean_bfs_from() {
@@ -1563,6 +1652,8 @@ void SporeManager::_build_sweep_list() {
 }
 
 void SporeManager::propagate_depths() {
+	_bfs_finish_pending();
+
 	// Reset all non-dead cells to unvisited.  Dead cells are immutable:
 	// their spores have already spawned and their depth is final.
 	for (auto &E : _cells) {
@@ -1609,16 +1700,24 @@ Dictionary SporeManager::advance_sweeps(float p_delta) {
 	// Lazy BFS: if new cells were added since last sweep, force one
 	// incremental BFS extension so they get discovered.  Otherwise,
 	// run when the sweep is close to computed_max_depth.
-	if (_cells_added) {
+	// With a step budget the extension may take several calls; cells
+	// added meanwhile leave _cells_added set for the next one.
+	if (_bfs_phase != BfsPhase::NONE) {
+		_bfs_step(_bfs_step_budget);
+	} else if (_cells_added) {
 		float target = MAX(_bfs_computed_depth + BFS_LOOKAHEAD, _sweep + BFS_LOOKAHEAD * 2);
-		_run_bfs_incremental(target);
 		_cells_added = false;
+		_bfs_begin(target);
+		_bfs_step(_bfs_step_budget);
 	} else if (_sweep + BFS_LOOKAHEAD * 0.5f > _bfs_computed_depth) {
 		// Always extend far enough ahead of the sweep cursor so the
 		// BFS actually reaches the frontier even if _bfs_computed_depth
 		// was left stale by a ward change or other edge case.
 		float ext_target = MAX(_bfs_computed_depth + BFS_LOOKAHEAD, _sweep + BFS_LOOKAHEAD * 2);
 		_run_bfs_incremental(ext_target);
+	}
+	if (_bfs_must_finish()) {
+		_bfs_step(0);
 	}
 
 	if (_sweep_dirty) {
@@ -1806,6 +1905,9 @@ void SporeManager::_update_spore_frontier_for_spawn(const Vector3i &p_key) {
 }
 
 void SporeManager::on_ward_activated(const Vector3 &p_center, float p_radius) {
+	// A pending extension is finished before the ward changes any depth.
+	_bfs_finish_pending();
+
 	// Query only the cells inside this ward's sphere — O(ward_volume),
 	// not O(all_cells).  Dead cells are implicitly excluded because
 	// _query_cells_in_ward_sphere doesn't filter by zone; we classify below.
@@ -1946,6 +2048,9 @@ void SporeManager::on_ward_activated(const Vector3 &p_center, float p_radius) {
 }
 
 void SporeManager::on_ward_deactivated(const Vector3 &p_center, float p_radius) {
+	// A pending extension is finished before the ward changes any depth.
+	_bfs_finish_pending();
+
 	// Query only the cells inside this ward's former sphere.
 	Vector<Vector3i> affected = _query_cells_in_ward_sphere(p_center, p_radius);
 
@@ -2124,6 +2229,18 @@ void SporeManager::ensure_depths_computed() {
 
 int SporeManager::get_bfs_neighbor_count() const {
 	return _bfs_neighbors.size();
+}
+
+void SporeManager::set_bfs_step_budget(int p_budget) {
+	_bfs_step_budget = MAX(p_budget, 0);
+}
+
+int SporeManager::get_bfs_step_budget() const {
+	return _bfs_step_budget;
+}
+
+bool SporeManager::is_bfs_pending() const {
+	return _bfs_phase != BfsPhase::NONE;
 }
 
 // ---------------------------------------------------------------------------
@@ -2313,6 +2430,7 @@ void SporeManager::_bind_methods() {
 
 	// Cell graph
 	ClassDB::bind_method(D_METHOD("add_cell", "grid_key", "world_pos", "chamber_id"), &SporeManager::add_cell);
+	ClassDB::bind_method(D_METHOD("add_cells", "grid_keys", "world_positions", "chamber_id"), &SporeManager::add_cells);
 	ClassDB::bind_method(D_METHOD("remove_cell", "grid_key"), &SporeManager::remove_cell);
 	ClassDB::bind_method(D_METHOD("has_cell", "grid_key"), &SporeManager::has_cell);
 	ClassDB::bind_method(D_METHOD("set_chamber_entry_cells", "chamber_id", "keys"), &SporeManager::set_chamber_entry_cells);
@@ -2334,5 +2452,9 @@ void SporeManager::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("notify_cells_added"), &SporeManager::notify_cells_added);
 	ClassDB::bind_method(D_METHOD("ensure_depths_computed"), &SporeManager::ensure_depths_computed);
 	ClassDB::bind_method(D_METHOD("get_bfs_neighbor_count"), &SporeManager::get_bfs_neighbor_count);
+	ClassDB::bind_method(D_METHOD("set_bfs_step_budget", "budget"), &SporeManager::set_bfs_step_budget);
+	ClassDB::bind_method(D_METHOD("get_bfs_step_budget"), &SporeManager::get_bfs_step_budget);
+	ClassDB::bind_method(D_METHOD("is_bfs_pending"), &SporeManager::is_bfs_pending);
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "bfs_step_budget"), "set_bfs_step_budget", "get_bfs_step_budget");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "spore_res"), "set_spore_res", "get_spore_res");
 }
