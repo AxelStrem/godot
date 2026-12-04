@@ -11,6 +11,7 @@
 #include "core/object/object.h"
 #include "core/templates/hash_map.h"
 #include "core/templates/hash_set.h"
+#include "core/templates/local_vector.h"
 #include "core/templates/vector.h"
 #include "core/math/vector3.h"
 #include "core/math/vector3i.h"
@@ -219,6 +220,48 @@ private:
 	HashSet<Vector3i> _spore_frontier;
 	static constexpr float BFS_LOOKAHEAD = 20.0f;
 
+	// ---- Resumable BFS extension ----
+	// One BFS run is split into phases so advance_sweeps() can spread the
+	// extension that follows notify_cells_added() over several calls, at
+	// most _bfs_step_budget cells (each checked against 124 neighbours)
+	// per call.  The queue is processed in the same FIFO order as the old
+	// wave-by-wave loop, so a run finished in one go assigns exactly the
+	// depths it always did, and a run split by a node budget assigns the
+	// same ones as long as no cells are added or spawned in between.
+	enum class BfsPhase {
+		NONE, // No run pending.
+		SEED, // Checking _frontier_set entries as seeds.
+		EXPAND, // Assigning depths from the queue.
+		FRONTIER, // Rebuilding _frontier_set from the cells the run visited.
+	};
+	struct BfsEntry {
+		Vector3i key;
+		int32_t depth;
+	};
+	BfsPhase _bfs_phase = BfsPhase::NONE;
+	float _bfs_target = 0.0f;
+	LocalVector<Vector3i> _bfs_seed_keys; // _frontier_set as the run began.
+	uint32_t _bfs_seed_pos = 0;
+	LocalVector<BfsEntry> _bfs_queue; // Every cell the run visited, in visit order.
+	uint32_t _bfs_head = 0;
+	uint32_t _bfs_seed_end = 0; // Queue entries before this are seeds.
+	uint32_t _bfs_frontier_pos = 0;
+	HashSet<Vector3i> _bfs_visited;
+	// Keys add_cell() put in _frontier_set while the run was seeding or
+	// expanding: the run's frontier rebuild clears the set, so they are
+	// put back then.
+	LocalVector<Vector3i> _bfs_frontier_adds;
+	int32_t _bfs_min_assigned = INT32_MAX; // Lowest depth the run assigned.
+	int32_t _bfs_seed_floor = INT32_MAX; // Lowest depth the frontier seeds can assign.
+	int _bfs_step_budget = 0; // 0 = finish every extension in the call that starts it.
+
+	void _bfs_begin(float p_target_depth);
+	bool _bfs_step(int p_budget);
+	void _bfs_clear_state();
+	void _bfs_finish_pending();
+	bool _bfs_must_finish() const;
+	void _add_cell_internal(const Vector3i &p_grid_key, const Vector3 &p_world_pos, int p_chamber_id);
+
 	// ---- BFS / sweep helpers ----
 	void _run_bfs_incremental(float p_target_depth);
 	void _run_clean_bfs_from(); // Reset AHEAD depths and re-flood from spore frontier.
@@ -405,6 +448,9 @@ public:
 	// Called during shape rendering: add a cell to the grid.
 	// If a cell already exists at grid_key, chamber_id is updated.
 	void add_cell(const Vector3i &p_grid_key, const Vector3 &p_world_pos, int p_chamber_id);
+	// What a loop of add_cell() does, in one call (there is no
+	// PackedVector3iArray, so the keys come as an Array of Vector3i).
+	void add_cells(const TypedArray<Vector3i> &p_grid_keys, const PackedVector3Array &p_world_positions, int p_chamber_id);
 	void remove_cell(const Vector3i &p_grid_key);
 	bool has_cell(const Vector3i &p_grid_key) const;
 
@@ -479,6 +525,14 @@ public:
 
 	// BFS neighbour count (for debugging / profiling).
 	int get_bfs_neighbor_count() const;
+
+	// Most cells one advance_sweeps() call works on in an extension that
+	// follows notify_cells_added(); 0 finishes it in one call.  A pending
+	// extension is finished at once when the sweep nears the depths it is
+	// still assigning, and before any ward change or propagate_depths().
+	void set_bfs_step_budget(int p_budget);
+	int get_bfs_step_budget() const;
+	bool is_bfs_pending() const;
 };
 
 VARIANT_ENUM_CAST(SporeManager::SporeState);
