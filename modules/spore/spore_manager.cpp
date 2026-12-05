@@ -456,11 +456,14 @@ void SporeManager::update(double p_delta, double p_total_time) {
 		// Ward force-limit: smooth shrink toward the cap when a ward
 		// restricts this spore, and smooth recovery when the spore
 		// leaves the ward so it doesn't snap back to full radius.
+		// Shrinking uses its own speed so a ward can crush spores quickly
+		// without also speeding up growth, which the regrow speed caps.
 		float limit = _force_limits[id];
 		if (limit > 0.0f) {
 			float target = MIN(new_radius, limit);
 			target = MAX(target, MIN_FORCE_LIMITED_RADIUS);
-			new_radius = Math::move_toward(old_radius, target, _force_limit_shrink_speed * float(p_delta));
+			float speed = target < old_radius ? _ward_shrink_speed : _force_limit_shrink_speed;
+			new_radius = Math::move_toward(old_radius, target, speed * float(p_delta));
 		} else if (new_radius > old_radius + 0.001f) {
 			// Smooth recovery: grow back to natural radius gradually.
 			new_radius = Math::move_toward(old_radius, new_radius, _force_limit_shrink_speed * float(p_delta));
@@ -830,6 +833,14 @@ void SporeManager::set_force_limit_shrink_speed(float p_speed) {
 
 float SporeManager::get_force_limit_shrink_speed() const {
 	return _force_limit_shrink_speed;
+}
+
+void SporeManager::set_ward_shrink_speed(float p_speed) {
+	_ward_shrink_speed = MAX(p_speed, 0.0f);
+}
+
+float SporeManager::get_ward_shrink_speed() const {
+	return _ward_shrink_speed;
 }
 
 // ---- Depth-based lifecycle acceleration config ----
@@ -2329,6 +2340,9 @@ void SporeManager::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_force_limit_shrink_speed", "speed"), &SporeManager::set_force_limit_shrink_speed);
 	ClassDB::bind_method(D_METHOD("get_force_limit_shrink_speed"), &SporeManager::get_force_limit_shrink_speed);
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "force_limit_shrink_speed"), "set_force_limit_shrink_speed", "get_force_limit_shrink_speed");
+	ClassDB::bind_method(D_METHOD("set_ward_shrink_speed", "speed"), &SporeManager::set_ward_shrink_speed);
+	ClassDB::bind_method(D_METHOD("get_ward_shrink_speed"), &SporeManager::get_ward_shrink_speed);
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "ward_shrink_speed"), "set_ward_shrink_speed", "get_ward_shrink_speed");
 
 	// Depth-based lifecycle acceleration config
 	ClassDB::bind_method(D_METHOD("set_depth_lifecycle_enabled", "enabled"), &SporeManager::set_depth_lifecycle_enabled);
