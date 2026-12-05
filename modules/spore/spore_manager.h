@@ -61,7 +61,8 @@ private:
 	// Configurable startup delay (seconds). Spore sits at radius 0 while
 	// the parent tentacle grows toward it. Defaults to 1.5s.
 	float _start_delay = 1.5f;
-	float _force_limit_shrink_speed = 1.5f; // units/sec radius shrinks toward ward limit
+	float _force_limit_shrink_speed = 1.5f; // units/sec radius regrows: recovery after a ward, or growing up toward a ward limit
+	float _ward_shrink_speed = 1.5f; // units/sec radius shrinks down toward a ward limit
 
 	// ---- Growth phase timing & radius caps (tunable from GDScript) ----
 	float _max_radius_normal = 35.0f;
@@ -365,6 +366,8 @@ public:
 	float get_spore_force_limit(int32_t p_id) const;
 	void set_force_limit_shrink_speed(float p_speed);
 	float get_force_limit_shrink_speed() const;
+	void set_ward_shrink_speed(float p_speed);
+	float get_ward_shrink_speed() const;
 
 	// ---- Depth-based lifecycle acceleration config ----
 	void set_depth_lifecycle_enabled(bool p_enabled);
