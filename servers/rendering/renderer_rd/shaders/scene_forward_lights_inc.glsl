@@ -1008,6 +1008,18 @@ void light_process_area(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 		hvec3 binormal, hvec3 tangent, half anisotropy,
 #endif
 		inout hvec3 diffuse_light, inout hvec3 specular_light) {
+#if !defined(LIGHT_CODE_USED) || !defined(AREA_LIGHT_CODE_USED)
+	// The cluster volume of an area light reaches well past its range, and every built-in
+	// contribution is scaled by a range falloff that is zero beyond it. No point of the light
+	// is nearer than the distance to its center minus its half-diagonal, so pixels out of range
+	// by that bound can leave before the light's frame and corners are built. This is done in
+	// full precision so that no lit pixel is culled. A user light() function may ignore
+	// attenuation, so it still runs.
+	float area_half_diagonal = 0.5 * sqrt(dot(area_lights.data[idx].area_width, area_lights.data[idx].area_width) + dot(area_lights.data[idx].area_height, area_lights.data[idx].area_height));
+	if ((distance(vertex, area_lights.data[idx].position) - area_half_diagonal) * area_lights.data[idx].inv_radius >= 1.0) {
+		return;
+	}
+#endif
 	half EPSILON = half(1e-7);
 	bool line_mode = area_lights.data[idx].pad0 > 0.5;
 	hvec3 area_width = hvec3(area_lights.data[idx].area_width);
