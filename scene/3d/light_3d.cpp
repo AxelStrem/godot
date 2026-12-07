@@ -183,7 +183,8 @@ AABB Light3D::get_aabb() const {
 		const AreaLight3D *l = Object::cast_to<const AreaLight3D>(this);
 		if (l->is_area_line_mode()) {
 			Vector2 area_size = l->get_area_size();
-			Vector3 half_extents = area_size.x >= area_size.y ? Vector3(area_size.x * 0.5f + len, len, len) : Vector3(len, area_size.y * 0.5f + len, len);
+			// The line lies along the local X axis; area_size.y is its width.
+			Vector3 half_extents = Vector3(area_size.x * 0.5f + len, area_size.y * 0.5f + len, area_size.y * 0.5f + len);
 			return AABB(-half_extents, half_extents * 2.0f);
 		}
 		float width = l->get_area_size().x / 2.0 + len;

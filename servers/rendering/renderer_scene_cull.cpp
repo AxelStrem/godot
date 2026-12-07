@@ -2615,7 +2615,7 @@ bool RendererSceneCull::_light_instance_update_shadow(Instance *p_instance, cons
 			Vector<Plane> planes;
 			planes.resize(6);
 			if (line_mode) {
-				Vector3 half_extents = half_size.x >= half_size.y ? Vector3(half_size.x + radius, radius, radius) : Vector3(radius, half_size.y + radius, radius);
+				Vector3 half_extents = Vector3(half_size.x + radius, half_size.y + radius, half_size.y + radius);
 				planes.write[0] = light_transform.xform(Plane(Vector3(1, 0, 0), half_extents.x));
 				planes.write[1] = light_transform.xform(Plane(Vector3(-1, 0, 0), half_extents.x));
 				planes.write[2] = light_transform.xform(Plane(Vector3(0, 1, 0), half_extents.y));
