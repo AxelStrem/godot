@@ -34,6 +34,7 @@ layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
 #include "lm_area_lights_inc.glsl"
 #include "lm_common_inc.glsl"
+#include "lm_line_lights_inc.glsl"
 
 #ifdef MODE_LIGHT_PROBES
 
@@ -444,6 +445,11 @@ void trace_direct_light(vec3 p_position, vec3 p_normal, uint p_light_index, bool
 	float soft_shadowing_disk_size;
 	vec3 light_texture_color = vec3(1.0);
 	vec3 shadow_dir;
+	// The part of a line light's segment above the surface, kept for its shadow rays.
+	float line_x_a = 0.0;
+	float line_x_b = 0.0;
+	float line_h = 0.0;
+	vec3 line_to_axis = vec3(0.0);
 	Light light_data = lights.data[p_light_index];
 	if (light_data.type == LIGHT_TYPE_DIRECTIONAL) {
 		vec3 light_vec = light_data.direction;
@@ -492,6 +498,40 @@ void trace_direct_light(vec3 p_position, vec3 p_normal, uint p_light_index, bool
 		shadow_dir = normalize(light_pos - p_position);
 		attenuation = get_omni_attenuation(dist, 1.0 / light_data.range, light_data.attenuation) * dist * dist; // LTC integral already decreases by inverse square, so attenuation power is 2.0 by default -> subtract 2.0
 		attenuation *= ltc_diffuse;
+		soft_shadowing_disk_size = light_data.size / dist;
+	} else if (light_data.type == LIGHT_TYPE_LINE) {
+		// A line light keeps its segment's axis in `direction`, its half-length in `cos_spot_angle`
+		// and its tube's radius in `size`; see lm_line_lights_inc.glsl.
+		r_light_dir = vec3(0.0);
+		vec3 axis = light_data.direction;
+		float half_length = light_data.cos_spot_angle;
+
+		// The range is measured from the nearest point of the segment, as in the real-time renderer.
+		vec3 to_center = light_data.position - p_position;
+		float x_center = dot(to_center, axis);
+		float x_near = clamp(0.0, x_center - half_length, x_center + half_length);
+		vec3 center_across = to_center - axis * x_center;
+		dist = max(0.0001, sqrt(dot(center_across, center_across) + x_near * x_near));
+		if (dist > light_data.range) {
+			return;
+		}
+		if (!line_light_clip(p_position, p_normal, light_data.position, axis, half_length, line_x_a, line_x_b, line_h, line_to_axis)) {
+			return;
+		}
+		vec3 irradiance = line_light_irradiance(axis, line_x_a, line_x_b, line_h, line_to_axis, light_data.size);
+		float irradiance_length = length(irradiance);
+		if (irradiance_length <= 0.0) {
+			return;
+		}
+		r_light_dir = irradiance / irradiance_length;
+
+		// Unshadowed rays aim at the nearest point of the part of the segment that lights the surface.
+		light_pos = p_position + line_to_axis + axis * clamp(0.0, line_x_a, line_x_b);
+		vec3 to_light = light_pos - p_position;
+		shadow_dir = dot(to_light, to_light) > 1e-12 ? normalize(to_light) : p_normal;
+		// The integral falls off as an inverse square, so the decay bends it relative to that.
+		attenuation = get_omni_attenuation(dist, 1.0 / light_data.range, light_data.attenuation) * dist * dist;
+		attenuation *= max(0.0, dot(p_normal, irradiance));
 		soft_shadowing_disk_size = light_data.size / dist;
 	} else {
 		light_pos = light_data.position;
@@ -583,6 +623,16 @@ void trace_direct_light(vec3 p_position, vec3 p_normal, uint p_light_index, bool
 					float vogel_index = float(total_ray_count - 1 - (i * shadowing_ray_count + j)); // Start from (total_ray_count - 1) so we check the outer points first.
 					vec2 light_disk_sample = get_vogel_disk(vogel_index, a, shadowing_ray_count_sqrt) * soft_shadowing_disk_size * light_data.shadow_blur;
 					vec3 light_disk_to_point = normalize(light_to_point + light_disk_sample.x * light_to_point_tan + light_disk_sample.y * light_to_point_bitan);
+					float sample_dist = dist;
+					if (light_data.type == LIGHT_TYPE_LINE) {
+						// Spread the rays along the segment, both ends first so that the early-out
+						// above has seen its whole extent, and blur each by the tube's radius.
+						uint stratum = (j & 1u) == 0u ? j / 2u : shadowing_ray_count - 1u - j / 2u;
+						float t = (float(stratum) + randomize(r_noise)) / float(shadowing_ray_count);
+						vec3 to_point = p_position - line_light_sample(p_position, light_data.direction, line_x_a, line_x_b, line_h, line_to_axis, light_data.size, t);
+						sample_dist = max(length(to_point), 0.0001);
+						light_disk_to_point = normalize(to_point / sample_dist + light_disk_sample.x * light_to_point_tan + light_disk_sample.y * light_to_point_bitan);
+					}
 					float sample_penumbra = 0.0;
 					vec3 sample_penumbra_color = light_data.color.rgb * light_texture_color;
 					bool sample_did_hit = false;
@@ -591,7 +641,7 @@ void trace_direct_light(vec3 p_position, vec3 p_normal, uint p_light_index, bool
 						vec4 hit_albedo = vec4(1.0);
 						vec3 hit_position;
 						// Offset the ray origin for AA, offset the light position for soft shadows.
-						uint ret = trace_ray_closest_hit_triangle_albedo_alpha(origin - light_disk_to_point * (bake_params.bias + length(disk_sample)), p_position - light_disk_to_point * dist, hit_albedo, hit_position);
+						uint ret = trace_ray_closest_hit_triangle_albedo_alpha(origin - light_disk_to_point * (bake_params.bias + length(disk_sample)), p_position - light_disk_to_point * sample_dist, hit_albedo, hit_position);
 						if (ret == RAY_MISS) {
 							if (!sample_did_hit) {
 								sample_penumbra = 1.0;
