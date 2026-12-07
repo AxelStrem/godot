@@ -81,8 +81,8 @@ PackedStringArray LineLight3D::get_configuration_warnings() const {
 	PackedStringArray warnings = Light3D::get_configuration_warnings();
 
 	const String rendering_method = OS::get_singleton()->get_current_rendering_method();
-	if (rendering_method != "forward_plus") {
-		warnings.push_back(RTR("Line lights are only drawn by the Forward+ renderer."));
+	if (rendering_method == "gl_compatibility") {
+		warnings.push_back(RTR("Line lights are not drawn by the Compatibility renderer."));
 	}
 
 	return warnings;

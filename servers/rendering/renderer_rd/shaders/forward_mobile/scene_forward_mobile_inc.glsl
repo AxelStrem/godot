@@ -213,6 +213,10 @@ uint sc_decals(uint bound) {
 	}
 }
 
+uint sc_line_lights(uint bound) {
+	return ((sc_packed_1() >> 31) & 1U) != 0 ? bound : 0;
+}
+
 bool sc_directional_light_blend_split(uint i) {
 	return ((sc_packed_1() >> (23 + i)) & 1U) != 0;
 }
@@ -333,6 +337,11 @@ layout(set = 0, binding = 16) uniform sampler2D ltc_lut2;
 
 layout(set = 0, binding = 17) uniform texture2D area_light_atlas;
 
+layout(set = 0, binding = 18, std430) restrict readonly buffer LineLights {
+	LightData data[];
+}
+line_lights;
+
 /* Set 1: Render Pass (changes per render pass) */
 
 layout(set = 1, binding = 0, std140) uniform SceneDataBlock {
@@ -358,7 +367,7 @@ struct InstanceData {
 	uvec2 spot_lights;
 	uvec2 area_lights;
 	uvec2 decals;
-	uvec2 padding;
+	uvec2 line_lights;
 #ifdef USE_DOUBLE_PRECISION
 	vec4 model_precision;
 	vec4 prev_model_precision;
