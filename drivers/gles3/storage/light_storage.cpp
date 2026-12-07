@@ -434,7 +434,7 @@ AABB LightStorage::light_get_aabb(RID p_light) const {
 		case RSE::LIGHT_AREA: {
 			float len = light->param[RSE::LIGHT_PARAM_RANGE];
 			if (light->area_line_mode) {
-				Vector3 half_extents = light->area_size.x >= light->area_size.y ? Vector3(light->area_size.x * 0.5f + len, len, len) : Vector3(len, light->area_size.y * 0.5f + len, len);
+				Vector3 half_extents = Vector3(light->area_size.x * 0.5f + len, light->area_size.y * 0.5f + len, light->area_size.y * 0.5f + len);
 				return AABB(-half_extents, half_extents * 2.0f);
 			}
 
