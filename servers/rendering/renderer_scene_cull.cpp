@@ -2600,11 +2600,11 @@ bool RendererSceneCull::_light_instance_update_shadow(Instance *p_instance, cons
 
 			real_t radius = RSG::light_storage->light_get_param(p_instance->base, RSE::LIGHT_PARAM_RANGE);
 			Vector2 half_size = RSG::light_storage->light_area_get_size(p_instance->base) / 2.0;
-			bool line_mode = RSG::light_storage->light_area_get_line_mode(p_instance->base);
+			bool billboard = RSG::light_storage->light_area_get_billboard(p_instance->base);
 
 			Vector<Plane> planes;
 			planes.resize(6);
-			if (line_mode) {
+			if (billboard) {
 				Vector3 half_extents = Vector3(half_size.x + radius, half_size.y + radius, half_size.y + radius);
 				planes.write[0] = light_transform.xform(Plane(Vector3(1, 0, 0), half_extents.x));
 				planes.write[1] = light_transform.xform(Plane(Vector3(-1, 0, 0), half_extents.x));

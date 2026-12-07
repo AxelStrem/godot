@@ -225,55 +225,6 @@ mat3 ltc_get_matrix(vec3 normal, vec3 eye_vec, mat3 M_inv) {
 	return M_inv * transpose(mat3(cross(normal, z), normal, z));
 }
 
-void ltc_build_line_rect_with_width_dir(vec3 line_start, vec3 line_end, vec3 width_dir, out vec3 rect_points[4]) {
-	rect_points[0] = line_start - width_dir;
-	rect_points[1] = line_end - width_dir;
-	rect_points[2] = line_end + width_dir;
-	rect_points[3] = line_start + width_dir;
-}
-
-void ltc_get_line_frame(vec3 line_points[2], mat3 M, out vec3 line_start, out vec3 line_end, out vec3 basis_a, out vec3 basis_b) {
-	line_start = M * line_points[0];
-	line_end = M * line_points[1];
-	vec3 line_dir = normalize(line_end - line_start);
-	basis_a = vec3(0.0, 1.0, 0.0);
-	basis_a -= line_dir * dot(basis_a, line_dir);
-	if (dot(basis_a, basis_a) < 1e-10) {
-		basis_a = vec3(1.0, 0.0, 0.0);
-		basis_a -= line_dir * dot(basis_a, line_dir);
-	}
-	if (dot(basis_a, basis_a) < 1e-10) {
-		basis_a = abs(line_dir.x) < 0.999 ? cross(vec3(1.0, 0.0, 0.0), line_dir) : cross(vec3(0.0, 0.0, 1.0), line_dir);
-	}
-	basis_a = normalize(basis_a);
-	basis_b = normalize(cross(line_dir, basis_a));
-}
-
-void ltc_build_line_rect(vec3 line_points[2], float half_width, mat3 M, out vec3 rect_points[4]) {
-	vec3 line_start;
-	vec3 line_end;
-	vec3 basis_a;
-	vec3 basis_b;
-	ltc_get_line_frame(line_points, M, line_start, line_end, basis_a, basis_b);
-	ltc_build_line_rect_with_width_dir(line_start, line_end, basis_a * half_width, rect_points);
-}
-
-void ltc_build_line_cross_rects(vec3 line_points[2], float half_width, mat3 M, out vec3 rect_points_a[4], out vec3 rect_points_b[4], out vec3 rect_points_c[4], out vec3 rect_points_d[4]) {
-	vec3 line_start;
-	vec3 line_end;
-	vec3 basis_a;
-	vec3 basis_b;
-	ltc_get_line_frame(line_points, M, line_start, line_end, basis_a, basis_b);
-
-	vec3 diagonal_dir_a = normalize(basis_a + basis_b);
-	vec3 diagonal_dir_b = normalize(basis_a - basis_b);
-
-	ltc_build_line_rect_with_width_dir(line_start, line_end, basis_a * half_width, rect_points_a);
-	ltc_build_line_rect_with_width_dir(line_start, line_end, diagonal_dir_a * half_width, rect_points_b);
-	ltc_build_line_rect_with_width_dir(line_start, line_end, basis_b * half_width, rect_points_c);
-	ltc_build_line_rect_with_width_dir(line_start, line_end, diagonal_dir_b * half_width, rect_points_d);
-}
-
 void ltc_evaluate_pretransformed(vec3 transformed_points[4], vec4 texture_rect, float max_mipmap, texture2D area_light_atlas, sampler texture_sampler, out float integral, out vec3 tex_color) {
 	tex_color = vec3(1.0);
 
@@ -355,36 +306,6 @@ void ltc_evaluate(vec3 normal, vec3 eye_vec, mat3 M_inv, vec3 points[4], vec4 te
 	ltc_evaluate_pretransformed(transformed_points, texture_rect, max_mipmap, area_light_atlas, texture_sampler, integral, tex_color);
 }
 
-void ltc_evaluate_line(vec3 normal, vec3 eye_vec, mat3 M_inv, vec3 line_points[2], float half_width, vec4 texture_rect, float max_mipmap, texture2D area_light_atlas, sampler texture_sampler, out float integral, out vec3 tex_color) {
-	mat3 M = ltc_get_matrix(normal, eye_vec, M_inv);
-	vec3 transformed_points_a[4];
-	vec3 transformed_points_b[4];
-	vec3 transformed_points_c[4];
-	vec3 transformed_points_d[4];
-	ltc_build_line_cross_rects(line_points, half_width, M, transformed_points_a, transformed_points_b, transformed_points_c, transformed_points_d);
-
-	float integral_a;
-	float integral_b;
-	float integral_c;
-	float integral_d;
-	vec3 tex_color_a;
-	vec3 tex_color_b;
-	vec3 tex_color_c;
-	vec3 tex_color_d;
-	ltc_evaluate_pretransformed(transformed_points_a, texture_rect, max_mipmap, area_light_atlas, texture_sampler, integral_a, tex_color_a);
-	ltc_evaluate_pretransformed(transformed_points_b, texture_rect, max_mipmap, area_light_atlas, texture_sampler, integral_b, tex_color_b);
-	ltc_evaluate_pretransformed(transformed_points_c, texture_rect, max_mipmap, area_light_atlas, texture_sampler, integral_c, tex_color_c);
-	ltc_evaluate_pretransformed(transformed_points_d, texture_rect, max_mipmap, area_light_atlas, texture_sampler, integral_d, tex_color_d);
-
-	integral = (integral_a + integral_b + integral_c + integral_d) * 0.25;
-	float tex_weight = integral_a + integral_b + integral_c + integral_d;
-	if (tex_weight > 1e-7) {
-		tex_color = (tex_color_a * integral_a + tex_color_b * integral_b + tex_color_c * integral_c + tex_color_d * integral_d) / tex_weight;
-	} else {
-		tex_color = (tex_color_a + tex_color_b + tex_color_c + tex_color_d) * 0.25;
-	}
-}
-
 void ltc_evaluate_specular(vec3 normal, vec3 eye_vec, float roughness, vec3 points[4], vec4 texture_rect, float max_mipmap, texture2D area_light_atlas, sampler texture_sampler, sampler2D ltc_lut1, sampler2D ltc_lut2, out float ltc_specular, out vec2 fresnel, out vec3 ltc_specular_tex_color) {
 	float theta = acos_approx(dot(normal, eye_vec));
 	const float LTC_LUT_SIZE = float(64.0);
@@ -400,24 +321,6 @@ void ltc_evaluate_specular(vec3 normal, vec3 eye_vec, float roughness, vec3 poin
 			vec3(-M_brdf_e_mag_fres.x * scale, M_brdf_abcd.y * scale, 0));
 
 	ltc_evaluate(normal, eye_vec, M_inv, points, texture_rect, max_mipmap, area_light_atlas, texture_sampler, ltc_specular, ltc_specular_tex_color);
-	fresnel = vec2(M_brdf_e_mag_fres.yz);
-}
-
-void ltc_evaluate_specular_line(vec3 normal, vec3 eye_vec, float roughness, vec3 line_points[2], float half_width, vec4 texture_rect, float max_mipmap, texture2D area_light_atlas, sampler texture_sampler, sampler2D ltc_lut1, sampler2D ltc_lut2, out float ltc_specular, out vec2 fresnel, out vec3 ltc_specular_tex_color) {
-	float theta = acos_approx(dot(normal, eye_vec));
-	const float LTC_LUT_SIZE = float(64.0);
-	vec2 lut_pos = vec2(max(roughness, float(0.02)), theta / float(0.5 * M_PI));
-	vec2 lut_uv = vec2(lut_pos * (float(63.0) / LTC_LUT_SIZE) + vec2(float(0.5) / LTC_LUT_SIZE));
-	vec4 M_brdf_abcd = texture(ltc_lut1, lut_uv);
-	vec3 M_brdf_e_mag_fres = texture(ltc_lut2, lut_uv).xyz;
-	float scale = 1.0 / (M_brdf_abcd.x * M_brdf_e_mag_fres.x - M_brdf_abcd.y * M_brdf_abcd.w);
-
-	mat3 M_inv = mat3(
-			vec3(0, 0, 1.0 / M_brdf_abcd.z),
-			vec3(-M_brdf_abcd.w * scale, M_brdf_abcd.x * scale, 0),
-			vec3(-M_brdf_e_mag_fres.x * scale, M_brdf_abcd.y * scale, 0));
-
-	ltc_evaluate_line(normal, eye_vec, M_inv, line_points, half_width, texture_rect, max_mipmap, area_light_atlas, texture_sampler, ltc_specular, ltc_specular_tex_color);
 	fresnel = vec2(M_brdf_e_mag_fres.yz);
 }
 

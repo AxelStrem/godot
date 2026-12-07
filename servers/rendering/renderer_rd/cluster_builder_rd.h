@@ -233,7 +233,7 @@ public:
 
 	void begin(const Transform3D &p_view_transform, const Projection &p_cam_projection, bool p_flip_y);
 
-	_FORCE_INLINE_ void add_light(LightType p_type, const Transform3D &p_transform, float p_radius, float p_spot_aperture, const Vector2 &p_area_size, bool p_area_line_mode = false) {
+	_FORCE_INLINE_ void add_light(LightType p_type, const Transform3D &p_transform, float p_radius, float p_spot_aperture, const Vector2 &p_area_size, bool p_area_billboard = false) {
 		if (p_type == LIGHT_TYPE_OMNI && cluster_count_by_type[ELEMENT_TYPE_OMNI_LIGHT] == max_elements_by_type) {
 			return; // Max number elements reached.
 		}
@@ -334,7 +334,7 @@ public:
 			cluster_count_by_type[ELEMENT_TYPE_SPOT_LIGHT]++;
 		} else { /* LIGHT_TYPE_AREA */
 			Vector3 scale;
-			if (p_area_line_mode) {
+			if (p_area_billboard) {
 				float half_length = p_area_size.x * 0.5f;
 				float half_width = p_area_size.y * 0.5f;
 				scale = Vector3(half_length + radius, half_width + radius, half_width + radius);
@@ -347,7 +347,7 @@ public:
 				//scale[i] *= s; // lights ignore scale
 				xform.basis.rows[i] /= s;
 			}
-			if (!p_area_line_mode) {
+			if (!p_area_billboard) {
 				xform.origin -= xform.basis.get_column(Vector3::AXIS_Z) * scale.z; // translate center to center of box
 			}
 

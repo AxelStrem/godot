@@ -245,7 +245,7 @@ private:
 	Vector2 area_size;
 	Ref<Texture2D> area_texture;
 	bool area_normalize_energy = true;
-	bool area_line_mode = false;
+	bool area_billboard = false;
 
 protected:
 	static void _bind_methods();
@@ -260,8 +260,8 @@ public:
 	void set_area_normalize_energy(bool p_enable);
 	bool is_area_normalizing_energy() const;
 
-	void set_area_line_mode(bool p_enable);
-	bool is_area_line_mode() const;
+	void set_area_billboard(bool p_enable);
+	bool is_area_billboard() const;
 
 	PackedStringArray get_configuration_warnings() const override;
 

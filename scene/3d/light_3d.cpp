@@ -181,9 +181,9 @@ AABB Light3D::get_aabb() const {
 		float len = param[PARAM_RANGE];
 
 		const AreaLight3D *l = Object::cast_to<const AreaLight3D>(this);
-		if (l->is_area_line_mode()) {
+		if (l->is_area_billboard()) {
 			Vector2 area_size = l->get_area_size();
-			// The line lies along the local X axis; area_size.y is its width.
+			// A billboard faces every point around its local X axis, so it may light the full box; area_size.y is its width.
 			Vector3 half_extents = Vector3(area_size.x * 0.5f + len, area_size.y * 0.5f + len, area_size.y * 0.5f + len);
 			return AABB(-half_extents, half_extents * 2.0f);
 		}
@@ -746,16 +746,16 @@ bool AreaLight3D::is_area_normalizing_energy() const {
 	return area_normalize_energy;
 }
 
-void AreaLight3D::set_area_line_mode(bool p_enabled) {
-	area_line_mode = p_enabled;
-	RS::get_singleton()->light_area_set_line_mode(light, p_enabled);
+void AreaLight3D::set_area_billboard(bool p_enabled) {
+	area_billboard = p_enabled;
+	RS::get_singleton()->light_area_set_billboard(light, p_enabled);
 
 	update_gizmos();
 	update_configuration_warnings();
 }
 
-bool AreaLight3D::is_area_line_mode() const {
-	return area_line_mode;
+bool AreaLight3D::is_area_billboard() const {
+	return area_billboard;
 }
 
 AreaLight3D::AreaLight3D() :
@@ -777,14 +777,14 @@ void AreaLight3D::_bind_methods() {
 
 	ClassDB::bind_method(D_METHOD("set_area_normalize_energy", "enable"), &AreaLight3D::set_area_normalize_energy);
 	ClassDB::bind_method(D_METHOD("is_area_normalizing_energy"), &AreaLight3D::is_area_normalizing_energy);
-	ClassDB::bind_method(D_METHOD("set_area_line_mode", "enable"), &AreaLight3D::set_area_line_mode);
-	ClassDB::bind_method(D_METHOD("is_area_line_mode"), &AreaLight3D::is_area_line_mode);
+	ClassDB::bind_method(D_METHOD("set_area_billboard", "enable"), &AreaLight3D::set_area_billboard);
+	ClassDB::bind_method(D_METHOD("is_area_billboard"), &AreaLight3D::is_area_billboard);
 
 	ADD_GROUP("Area", "area_");
 	ADD_PROPERTYI(PropertyInfo(Variant::FLOAT, "area_range", PROPERTY_HINT_RANGE, "0,4096,0.001,or_greater,exp,suffix:m"), "set_param", "get_param", PARAM_RANGE);
 	ADD_PROPERTYI(PropertyInfo(Variant::FLOAT, "area_attenuation", PROPERTY_HINT_RANGE, "-10,10,0.001,or_greater,or_less"), "set_param", "get_param", PARAM_ATTENUATION);
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "area_normalize_energy"), "set_area_normalize_energy", "is_area_normalizing_energy");
-	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "area_line_mode"), "set_area_line_mode", "is_area_line_mode");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "area_billboard"), "set_area_billboard", "is_area_billboard");
 	ADD_PROPERTY(PropertyInfo(Variant::VECTOR2, "area_size", PROPERTY_HINT_LINK, "suffix:m"), "set_area_size", "get_area_size");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "area_texture", PROPERTY_HINT_RESOURCE_TYPE, "Texture2D,-AnimatedTexture,-AtlasTexture,-CameraTexture,-CanvasTexture,-MeshTexture,-Texture2DRD,-ViewportTexture"), "set_area_texture", "get_area_texture");
 }
@@ -802,8 +802,8 @@ PackedStringArray AreaLight3D::get_configuration_warnings() const {
 	if (has_shadow() && OS::get_singleton()->get_current_rendering_method() == "gl_compatibility") {
 		warnings.push_back(RTR("Rendering area light shadows does not work in the Compatibility rendering mode."));
 	}
-	if (is_area_line_mode() && OS::get_singleton()->get_current_rendering_method() == "gl_compatibility") {
-		warnings.push_back(RTR("Area light line mode is only implemented in the Forward+ renderer."));
+	if (is_area_billboard() && OS::get_singleton()->get_current_rendering_method() == "gl_compatibility") {
+		warnings.push_back(RTR("Area light billboard mode is only implemented in the Forward+ renderer."));
 	}
 
 	return warnings;

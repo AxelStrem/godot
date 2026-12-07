@@ -449,24 +449,24 @@ bool LightStorage::light_area_get_normalize_energy(RID p_light) const {
 	return light->area_normalize_energy;
 }
 
-void LightStorage::light_area_set_line_mode(RID p_light, bool p_enabled) {
+void LightStorage::light_area_set_billboard(RID p_light, bool p_enabled) {
 	Light *light = light_owner.get_or_null(p_light);
 	ERR_FAIL_NULL(light);
 
-	if (light->area_line_mode == p_enabled) {
+	if (light->area_billboard == p_enabled) {
 		return;
 	}
 
-	light->area_line_mode = p_enabled;
+	light->area_billboard = p_enabled;
 	light->version++;
 	light->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_LIGHT);
 }
 
-bool LightStorage::light_area_get_line_mode(RID p_light) const {
+bool LightStorage::light_area_get_billboard(RID p_light) const {
 	const Light *light = light_owner.get_or_null(p_light);
 	ERR_FAIL_NULL_V(light, false);
 
-	return light->area_line_mode;
+	return light->area_billboard;
 }
 
 void LightStorage::light_area_set_texture(RID p_light, RID p_texture) {
@@ -548,7 +548,7 @@ AABB LightStorage::light_get_aabb(RID p_light) const {
 		};
 		case RSE::LIGHT_AREA: {
 			float len = light->param[RSE::LIGHT_PARAM_RANGE];
-			if (light->area_line_mode) {
+			if (light->area_billboard) {
 				float half_length = light->area_size.x * 0.5f;
 				float half_width = light->area_size.y * 0.5f;
 				Vector3 half_extents = Vector3(half_length + len, half_width + len, half_width + len);
@@ -1107,7 +1107,7 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 		float spot_angle = light->param[RSE::LIGHT_PARAM_SPOT_ANGLE];
 		light_data.cos_spot_angle = Math::cos(Math::deg_to_rad(spot_angle));
 		if (type == RSE::LIGHT_AREA) {
-			light_data.pad[0] = light->area_line_mode ? 1.0f : 0.0f;
+			light_data.pad[0] = light->area_billboard ? 1.0f : 0.0f; // pad[0] is the billboard flag, read by the Forward+ shader.
 			Vector3 area_vec_a = inverse_transform.basis.xform(light_transform.basis.xform(Vector3(1, 0, 0))).normalized() * area_size.x;
 			Vector3 area_vec_b = inverse_transform.basis.xform(light_transform.basis.xform(Vector3(0, 1, 0))).normalized() * area_size.y;
 
@@ -1123,7 +1123,7 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 			if (light->area_normalize_energy) {
 				// normalization to make larger lights output same amount of light as smaller lights with same energy
 				float surface_area = area_size.x * area_size.y;
-				if (light->area_line_mode) {
+				if (light->area_billboard) {
 					float line_length = area_size.x;
 					float effective_width = MAX(area_size.y, MAX(line_length * 0.0005f, 0.001f));
 					surface_area = line_length * effective_width;
@@ -1273,7 +1273,7 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 		light_instance->cull_mask = light->cull_mask;
 
 		// hook for subclass to do further processing.
-		RendererSceneRenderRD::get_singleton()->setup_added_light(type, light_transform, radius, spot_angle, area_size, light->area_line_mode);
+		RendererSceneRenderRD::get_singleton()->setup_added_light(type, light_transform, radius, spot_angle, area_size, light->area_billboard);
 
 		r_positional_light_count++;
 	}

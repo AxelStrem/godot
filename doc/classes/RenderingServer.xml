@@ -2113,6 +2113,14 @@
 				Returns [code]true[/code] if our code is currently executing on the rendering thread.
 			</description>
 		</method>
+		<method name="light_area_set_billboard">
+			<return type="void" />
+			<param index="0" name="light" type="RID" />
+			<param index="1" name="enable" type="bool" />
+			<description>
+				If [code]true[/code], the [AreaLight3D] is a thin rectangle along its local X axis that turns about that axis to face each shaded point. Equivalent to [member AreaLight3D.area_billboard].
+			</description>
+		</method>
 		<method name="light_area_set_normalize_energy">
 			<return type="void" />
 			<param index="0" name="light" type="RID" />
