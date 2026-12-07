@@ -401,6 +401,28 @@ void GI::sdfgi_reset() {
 ////////////////////////////////////////////////////////////////////////////////
 // SDFGI
 
+// SDFGI and VoxelGI light a line light from its whole segment (line_lights_common_inc.glsl).
+// `p_axis` is the light's local X axis in the space of its position; the half-axis goes in `area_width`
+// and the tube's radius in its fourth component. The shaders average the light over the segment, so
+// the energy is the whole line's: as given when the light normalizes it, and its intensity per metre
+// times the length when it does not, as the forward renderer reads it. Physical units convert it from
+// power to intensity as for an omni light.
+static void _gi_fill_line_light(RID p_light, const Vector3 &p_axis, float *r_area_width, float &r_energy) {
+	// A zero length would leave nothing to integrate over; a tiny one is a point light.
+	float length = MAX(RSG::light_storage->light_line_get_length(p_light), 0.0001f);
+	Vector3 half_axis = p_axis * (length * 0.5f);
+	r_area_width[0] = half_axis.x;
+	r_area_width[1] = half_axis.y;
+	r_area_width[2] = half_axis.z;
+	r_area_width[3] = MAX(RSG::light_storage->light_line_get_radius(p_light), 0.0001f);
+	if (!RSG::light_storage->light_line_get_normalize_energy(p_light)) {
+		r_energy *= length;
+	}
+	if (RendererSceneRenderRD::get_singleton()->is_using_physical_light_units()) {
+		r_energy *= 1.0 / (Math::PI * 4.0);
+	}
+}
+
 static RID create_clear_texture(const RD::TextureFormat &p_format, const String &p_name) {
 	RID texture = RD::get_singleton()->texture_create(p_format, RD::TextureView());
 	ERR_FAIL_COND_V_MSG(texture.is_null(), RID(), String("Cannot create texture: ") + p_name);
@@ -1996,9 +2018,6 @@ void GI::SDFGI::pre_process_gi(const Transform3D &p_transform, RenderDataRD *p_r
 			lights[idx].color[1] = color.g;
 			lights[idx].color[2] = color.b;
 			lights[idx].type = RSG::light_storage->light_get_type(light);
-			if (lights[idx].type == RSE::LIGHT_LINE) {
-				lights[idx].type = RSE::LIGHT_OMNI; // SDFGI lights a line light as an omni light at its centre.
-			}
 
 			lights[idx].energy = RSG::light_storage->light_get_param(light, RSE::LIGHT_PARAM_ENERGY) * RSG::light_storage->light_get_param(light, RSE::LIGHT_PARAM_INDIRECT_ENERGY);
 			if (RendererSceneRenderRD::get_singleton()->is_using_physical_light_units()) {
@@ -2048,6 +2067,11 @@ void GI::SDFGI::pre_process_gi(const Transform3D &p_transform, RenderDataRD *p_r
 					float surface_area = area_size.x * area_size.y;
 					lights[idx].energy /= surface_area;
 				}
+			}
+			if (lights[idx].type == RSE::LIGHT_LINE) {
+				Vector3 axis = light_transform.basis.get_column(0).normalized();
+				axis.y *= y_mult;
+				_gi_fill_line_light(light, axis, lights[idx].area_width, lights[idx].energy);
 			}
 
 			idx++;
@@ -2470,9 +2494,6 @@ void GI::SDFGI::render_static_lights(RenderDataRD *p_render_data, Ref<RenderScen
 				}
 
 				lights[idx].type = RSG::light_storage->light_get_type(light);
-				if (lights[idx].type == RSE::LIGHT_LINE) {
-					lights[idx].type = RSE::LIGHT_OMNI; // SDFGI lights a line light as an omni light at its centre.
-				}
 
 				Vector3 dir = -light_transform.basis.get_column(Vector3::AXIS_Z);
 				Vector2 area_size = RSG::light_storage->light_area_get_size(light);
@@ -2542,6 +2563,11 @@ void GI::SDFGI::render_static_lights(RenderDataRD *p_render_data, Ref<RenderScen
 						float surface_area = area_size.x * area_size.y;
 						lights[idx].energy /= surface_area;
 					}
+				}
+				if (lights[idx].type == RSE::LIGHT_LINE) {
+					Vector3 axis = light_transform.basis.get_column(0).normalized();
+					axis.y *= y_mult;
+					_gi_fill_line_light(light, axis, lights[idx].area_width, lights[idx].energy);
 				}
 
 				idx++;
@@ -2988,9 +3014,6 @@ void GI::VoxelGIInstance::update(bool p_update_light_instances, const Vector<RID
 				RID light = light_storage->light_instance_get_base_light(light_instance);
 
 				l.type = RSG::light_storage->light_get_type(light);
-				if (l.type == RSE::LIGHT_LINE) {
-					l.type = RSE::LIGHT_OMNI; // VoxelGI lights a line light as an omni light at its centre.
-				}
 				if (l.type == RSE::LIGHT_DIRECTIONAL && RSG::light_storage->light_directional_get_sky_mode(light) == RSE::LIGHT_DIRECTIONAL_SKY_MODE_SKY_ONLY) {
 					light_count--;
 					continue;
@@ -3066,6 +3089,10 @@ void GI::VoxelGIInstance::update(bool p_update_light_instances, const Vector<RID
 						float surface_area = area_size.x * area_size.y;
 						l.energy /= surface_area;
 					}
+				}
+				if (l.type == RSE::LIGHT_LINE) {
+					Vector3 axis = to_probe_xform.basis.xform(xform.basis.get_column(0).normalized());
+					_gi_fill_line_light(light, axis, l.area_width, l.energy);
 				}
 			}
 

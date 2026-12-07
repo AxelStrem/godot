@@ -58,8 +58,10 @@ cascades;
 #define LIGHT_TYPE_OMNI 1
 #define LIGHT_TYPE_SPOT 2
 #define LIGHT_TYPE_AREA 3
+#define LIGHT_TYPE_LINE 4
 
 #include "../area_lights_inc.glsl"
+#include "../line_lights_common_inc.glsl"
 
 struct Light {
 	vec3 color;
@@ -362,6 +364,13 @@ void main() {
 					continue; // position is behind light
 				}
 				compute_area_light(i, position, attenuation, direction, light_distance, texture_color);
+			} break;
+			case LIGHT_TYPE_LINE: {
+				// area_width holds the half-axis, and its w the tube's radius.
+				vec3 to_closest;
+				attenuation = line_light_point_attenuation(lights.data[i].position - position, lights.data[i].area_width.xyz, lights.data[i].area_width.w, 1.0 / lights.data[i].radius, lights.data[i].attenuation, to_closest);
+				light_distance = max(length(to_closest), 0.0001);
+				direction = to_closest / light_distance;
 			} break;
 		}
 
