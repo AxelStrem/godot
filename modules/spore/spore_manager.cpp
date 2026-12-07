@@ -2026,22 +2026,25 @@ void SporeManager::on_ward_activated(const Vector3 &p_center, float p_radius) {
 			behind_reset_count++;
 		}
 	}
-	// Rebuild _frontier_set from spore frontier cells.  These are the
-	// permanent BFS anchors — already spawned, depth is final, and they
-	// should have unvisited neighbors after the behind-reset.
+	// Rebuild _frontier_set from every cell that keeps a depth and borders
+	// a cell without one.  The spore frontier cells are the permanent
+	// anchors, but they are not enough: cells shallower than
+	// min_blocked_old_depth keep their depths too, which are still right
+	// (a path through a now-blocked cell is deeper).  When the ward is
+	// ahead of the front, that kept band lies between the spore frontier
+	// and the reset cells, and the BFS never crosses it, since it only
+	// relaxes cells it can make shallower; so the cells of the band that
+	// border a reset cell have to seed the re-flood themselves.
 	_frontier_set.clear();
 	_init_bfs_neighbors();
-	for (const Vector3i &key : _spore_frontier) {
-		const Cell *c = _cells.getptr(key);
-		if (!c || c->blocked_by_ward || c->depth < 0) {
+	for (const auto &E : _cells) {
+		if (E.value.dead || E.value.blocked_by_ward || E.value.depth < 0) {
 			continue;
 		}
-		// Verify the spore frontier cell still has unvisited neighbors.
 		for (const Vector3i &n : _bfs_neighbors) {
-			Vector3i nk = key + n;
-			const Cell *nc = _cells.getptr(nk);
-			if (nc && !nc->blocked_by_ward && nc->depth < 0) {
-				_frontier_set.insert(key);
+			const Cell *nc = _cells.getptr(E.key + n);
+			if (nc && !nc->dead && !nc->blocked_by_ward && nc->depth < 0) {
+				_frontier_set.insert(E.key);
 				break;
 			}
 		}
@@ -2052,7 +2055,9 @@ void SporeManager::on_ward_activated(const Vector3 &p_center, float p_radius) {
 	// to _bfs_global_max_depth; we re-assign the near window here.
 	// The lazy BFS extension in advance_sweeps() naturally fills in
 	// cells beyond this window as the sweep cursor advances.
-	float target = _sweep + BFS_LOOKAHEAD * 3.0f;
+	// The window also reaches past the kept band: a run skips seeds deeper
+	// than its target and drops them from _frontier_set for good.
+	float target = MAX(_sweep + BFS_LOOKAHEAD * 3.0f, (float)min_blocked_old_depth + BFS_LOOKAHEAD);
 	_run_bfs_incremental(target);
 
 	_sweep_dirty = true;
@@ -2165,10 +2170,14 @@ void SporeManager::on_ward_deactivated(const Vector3 &p_center, float p_radius) 
 		return;
 	}
 
-	// ---- Case 3: Isolated cells only → no BFS needed ----
-	// Cells were unblocked but have no neighbors with known depth.
-	// They'll be discovered naturally by future lazy BFS extensions.
-	// Nothing more to do.
+	// ---- Case 3: Isolated cells only → clean re-BFS ----
+	// Cells were unblocked but have no neighbors with known depth.  A lazy
+	// extension only reaches them if some cell in _frontier_set still leads
+	// there, which nothing guarantees once a ward has cut the way (the
+	// cells bordering only blocked cells left _frontier_set).  Re-flood
+	// from the spore frontier, as case 1 does, so they get a depth again.
+	_run_clean_bfs_from();
+	_sweep_dirty = true;
 }
 
 void SporeManager::on_wards_changed() {
