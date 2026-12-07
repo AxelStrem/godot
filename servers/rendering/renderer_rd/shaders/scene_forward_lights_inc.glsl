@@ -1037,7 +1037,7 @@ void light_process_area(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 	hvec3 area_direction = hvec3(area_lights.data[idx].direction);
 	vec3 points[4];
 
-	if (!billboard && dot(area_direction, light_to_vert) <= 0) {
+	if (!billboard && dot(area_direction, light_to_vert) <= half(0.0)) {
 		return; // vertex is behind light
 	}
 
