@@ -353,6 +353,13 @@ void RenderForwardClustered::_render_list_template(RenderingDevice::DrawListID p
 			continue;
 		}
 
+		if constexpr (p_pass_mode == PASS_MODE_DEPTH || p_pass_mode == PASS_MODE_DEPTH_NORMAL_ROUGHNESS || p_pass_mode == PASS_MODE_DEPTH_NORMAL_ROUGHNESS_VOXEL_GI) {
+			// These modes are only used by the depth prepass; the surface writes its depth in the color pass instead.
+			if (surf->flags & GeometryInstanceSurfaceDataCache::FLAG_SKIP_DEPTH_PREPASS) {
+				continue;
+			}
+		}
+
 		push_constant.base_index = i + p_params->element_offset;
 
 		RID material_uniform_set;
@@ -4205,6 +4212,10 @@ void RenderForwardClustered::_geometry_instance_add_surface_with_material(Geomet
 		flags |= GeometryInstanceSurfaceDataCache::FLAG_PASS_OPAQUE;
 		flags |= GeometryInstanceSurfaceDataCache::FLAG_PASS_DEPTH;
 		flags |= GeometryInstanceSurfaceDataCache::FLAG_PASS_SHADOW;
+	}
+
+	if (p_material->shader_data->skips_depth_prepass()) {
+		flags |= GeometryInstanceSurfaceDataCache::FLAG_SKIP_DEPTH_PREPASS;
 	}
 
 	if (p_material->shader_data->uses_particle_trails) {

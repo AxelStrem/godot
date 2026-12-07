@@ -244,6 +244,7 @@ public:
 		bool uses_alpha_clip = false;
 		bool uses_alpha_antialiasing = false;
 		bool uses_depth_prepass_alpha = false;
+		bool uses_depth_prepass_disabled = false;
 		bool uses_discard = false;
 		bool uses_roughness = false;
 		bool uses_normal = false;
@@ -293,6 +294,13 @@ public:
 			bool no_depth_draw = depth_draw == DEPTH_DRAW_DISABLED;
 			bool no_depth_test = depth_test != DEPTH_TEST_ENABLED;
 			return (uses_depth_prepass_alpha || uses_alpha_antialiasing) && !(no_depth_draw || no_depth_test);
+		}
+
+		// Opaque materials that opt out of the depth prepass, typically because they write DEPTH and
+		// would otherwise run their whole fragment shader again in the color pass. Stencil materials
+		// keep the prepass, as they force it and rely on it.
+		_FORCE_INLINE_ bool skips_depth_prepass() const {
+			return uses_depth_prepass_disabled && !uses_alpha_pass() && !stencil_enabled;
 		}
 
 		_FORCE_INLINE_ bool uses_shared_shadow_material() const {
