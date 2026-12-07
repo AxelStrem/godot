@@ -1,0 +1,114 @@
+/**************************************************************************/
+/*  line_light_3d.cpp                                                     */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#include "line_light_3d.h"
+
+#include "core/object/class_db.h"
+#include "core/os/os.h"
+#include "servers/rendering/rendering_server.h"
+
+void LineLight3D::set_line_length(float p_length) {
+	line_length = MAX(p_length, 0.0f);
+	RS::get_singleton()->light_line_set_length(light, line_length);
+	update_gizmos();
+}
+
+float LineLight3D::get_line_length() const {
+	return line_length;
+}
+
+void LineLight3D::set_line_radius(float p_radius) {
+	line_radius = MAX(p_radius, 0.0f);
+	RS::get_singleton()->light_line_set_radius(light, line_radius);
+	update_gizmos();
+}
+
+float LineLight3D::get_line_radius() const {
+	return line_radius;
+}
+
+void LineLight3D::set_line_normalize_energy(bool p_enable) {
+	line_normalize_energy = p_enable;
+	RS::get_singleton()->light_line_set_normalize_energy(light, p_enable);
+}
+
+bool LineLight3D::is_line_normalizing_energy() const {
+	return line_normalize_energy;
+}
+
+AABB LineLight3D::get_aabb() const {
+	// A capsule of the range around the segment.
+	real_t r = get_param(PARAM_RANGE) + line_radius;
+	real_t half_x = line_length * 0.5 + r;
+	return AABB(-Vector3(half_x, r, r), Vector3(half_x, r, r) * 2);
+}
+
+void LineLight3D::_validate_property(PropertyInfo &p_property) const {
+	// No shadows and no projector in this version; the size is the line's own.
+	if (p_property.name.begins_with("shadow_") || p_property.name == "distance_fade_shadow" || p_property.name == "light_size" || p_property.name == "light_projector") {
+		p_property.usage = PROPERTY_USAGE_NONE;
+	}
+}
+
+PackedStringArray LineLight3D::get_configuration_warnings() const {
+	PackedStringArray warnings = Light3D::get_configuration_warnings();
+
+	const String rendering_method = OS::get_singleton()->get_current_rendering_method();
+	if (rendering_method != "forward_plus") {
+		warnings.push_back(RTR("Line lights are only drawn by the Forward+ renderer."));
+	}
+
+	return warnings;
+}
+
+void LineLight3D::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_line_length", "length"), &LineLight3D::set_line_length);
+	ClassDB::bind_method(D_METHOD("get_line_length"), &LineLight3D::get_line_length);
+
+	ClassDB::bind_method(D_METHOD("set_line_radius", "radius"), &LineLight3D::set_line_radius);
+	ClassDB::bind_method(D_METHOD("get_line_radius"), &LineLight3D::get_line_radius);
+
+	ClassDB::bind_method(D_METHOD("set_line_normalize_energy", "enable"), &LineLight3D::set_line_normalize_energy);
+	ClassDB::bind_method(D_METHOD("is_line_normalizing_energy"), &LineLight3D::is_line_normalizing_energy);
+
+	ADD_GROUP("Line", "line_");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "line_length", PROPERTY_HINT_RANGE, "0,100,0.001,or_greater,suffix:m"), "set_line_length", "get_line_length");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "line_radius", PROPERTY_HINT_RANGE, "0,1,0.001,or_greater,suffix:m"), "set_line_radius", "get_line_radius");
+	ADD_PROPERTYI(PropertyInfo(Variant::FLOAT, "line_range", PROPERTY_HINT_RANGE, "0,4096,0.001,or_greater,exp,suffix:m"), "set_param", "get_param", PARAM_RANGE);
+	ADD_PROPERTYI(PropertyInfo(Variant::FLOAT, "line_attenuation", PROPERTY_HINT_RANGE, "-10,10,0.001,or_greater,or_less"), "set_param", "get_param", PARAM_ATTENUATION);
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "line_normalize_energy"), "set_line_normalize_energy", "is_line_normalizing_energy");
+}
+
+LineLight3D::LineLight3D() :
+		Light3D(RSE::LIGHT_LINE) {
+	set_line_length(1.0);
+	set_line_radius(0.05);
+	set_line_normalize_energy(true);
+}

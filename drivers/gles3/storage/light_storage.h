@@ -320,6 +320,9 @@ public:
 	virtual void spot_light_initialize(RID p_rid) override;
 	virtual RID area_light_allocate() override;
 	virtual void area_light_initialize(RID p_rid) override;
+	// Line lights are not drawn by the Compatibility renderer; the type exists so that scenes using it load.
+	virtual RID line_light_allocate() override { return light_owner.allocate_rid(); }
+	virtual void line_light_initialize(RID p_rid) override { _light_initialize(p_rid, RSE::LIGHT_LINE); }
 
 	virtual void light_free(RID p_rid) override;
 
@@ -351,6 +354,13 @@ public:
 	virtual bool light_area_get_normalize_energy(RID p_light) const override;
 	virtual void light_area_set_texture(RID p_light, RID p_texture) override;
 	virtual RID light_area_get_texture(RID p_light) const override;
+
+	virtual void light_line_set_length(RID p_light, float p_length) override {}
+	virtual float light_line_get_length(RID p_light) const override { return 0.0; }
+	virtual void light_line_set_radius(RID p_light, float p_radius) override {}
+	virtual float light_line_get_radius(RID p_light) const override { return 0.0; }
+	virtual void light_line_set_normalize_energy(RID p_light, bool p_enabled) override {}
+	virtual bool light_line_get_normalize_energy(RID p_light) const override { return true; }
 
 	virtual RSE::LightDirectionalShadowMode light_directional_get_shadow_mode(RID p_light) override;
 	virtual RSE::LightOmniShadowMode light_omni_get_shadow_mode(RID p_light) override;

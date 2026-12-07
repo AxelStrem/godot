@@ -1894,6 +1894,9 @@ void RasterizerSceneGLES3::_setup_lights(const RenderDataGLES3 *p_render_data, b
 				scene_state.area_light_sort[r_area_light_count].depth = distance;
 				r_area_light_count++;
 			} break;
+			case RSE::LIGHT_LINE: {
+				// Not drawn by the Compatibility renderer.
+			} break;
 		}
 
 		li->last_pass = RSG::rasterizer->get_frame_number();

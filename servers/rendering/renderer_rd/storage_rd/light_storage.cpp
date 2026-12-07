@@ -131,6 +131,9 @@ ForwardIDType LightStorage::_light_type_to_forward_id_type(RSE::LightType p_type
 		case RSE::LIGHT_AREA: {
 			return FORWARD_ID_TYPE_AREA_LIGHT;
 		} break;
+		case RSE::LIGHT_LINE: {
+			return FORWARD_ID_TYPE_LINE_LIGHT;
+		} break;
 		default: {
 			CRASH_NOW_MSG("Supplied LightType has no equivalent forward type.");
 		} break;
@@ -254,7 +257,7 @@ void LightStorage::light_set_param(RID p_light, RSE::LightParam p_param, float p
 void LightStorage::light_set_shadow(RID p_light, bool p_enabled) {
 	Light *light = light_owner.get_or_null(p_light);
 	ERR_FAIL_NULL(light);
-	light->shadow = p_enabled;
+	light->shadow = p_enabled && light->type != RSE::LIGHT_LINE; // Line lights cast no shadows.
 
 	light->version++;
 	light->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_LIGHT);
@@ -532,6 +535,12 @@ AABB LightStorage::light_get_aabb(RID p_light) const {
 			float height = light->area_size.y / 2.0 + len;
 			return AABB(-Vector3(width, height, 0), Vector3(width * 2, height * 2, -len));
 		};
+		case RSE::LIGHT_LINE: {
+			// A capsule of the range around the segment, which lies along local X.
+			float r = light->param[RSE::LIGHT_PARAM_RANGE] + light->line_radius;
+			float half_x = light->line_length / 2.0 + r;
+			return AABB(-Vector3(half_x, r, r), Vector3(half_x, r, r) * 2);
+		};
 		case RSE::LIGHT_DIRECTIONAL: {
 			return AABB();
 		};
@@ -653,6 +662,8 @@ void LightStorage::free_light_data() {
 		area_light_buffer = RID();
 	}
 
+	_line_light_buffers_free();
+
 	if (directional_lights != nullptr) {
 		memdelete_arr(directional_lights);
 		directional_lights = nullptr;
@@ -705,6 +716,8 @@ void LightStorage::set_max_lights(const uint32_t p_max_lights) {
 	area_light_buffer = RD::get_singleton()->storage_buffer_create(light_buffer_size);
 	area_light_sort = memnew_arr(LightInstanceDepthSort, max_lights);
 
+	_line_light_buffers_create(light_buffer_size);
+
 	max_directional_lights = RendererSceneRender::MAX_DIRECTIONAL_LIGHTS;
 	uint32_t directional_light_buffer_size = max_directional_lights * sizeof(DirectionalLightData);
 	directional_lights = memnew_arr(DirectionalLightData, max_directional_lights);
@@ -723,6 +736,7 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 	omni_light_count = 0;
 	spot_light_count = 0;
 	area_light_count = 0;
+	line_light_count = 0;
 
 	r_directional_light_soft_shadows = false;
 
@@ -938,7 +952,10 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 				area_light_sort[area_light_count].light = light;
 				area_light_sort[area_light_count].depth = distance;
 				area_light_count++;
-			}
+			} break;
+			case RSE::LIGHT_LINE: {
+				_line_light_sort_add(light_instance, light, p_camera_transform);
+			} break;
 		}
 
 		light_instance->last_pass = RSG::rasterizer->get_frame_number();
@@ -959,9 +976,14 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 		sorter.sort(area_light_sort, area_light_count);
 	}
 
+	if (line_light_count) {
+		SortArray<LightInstanceDepthSort> sorter;
+		sorter.sort(line_light_sort, line_light_count);
+	}
+
 	bool using_forward_ids = forward_id_storage->uses_forward_ids();
 
-	for (uint32_t i = 0; i < (omni_light_count + spot_light_count + area_light_count); i++) {
+	for (uint32_t i = 0; i < (omni_light_count + spot_light_count + area_light_count + line_light_count); i++) {
 		uint32_t index;
 		LightData *light_data_ptr;
 		RSE::LightType type;
@@ -969,7 +991,14 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 		Light *light;
 		real_t distance;
 
-		if (i >= omni_light_count + spot_light_count) {
+		if (i >= omni_light_count + spot_light_count + area_light_count) {
+			index = i - (omni_light_count + spot_light_count + area_light_count);
+			light_data_ptr = &line_lights[index];
+			type = RSE::LIGHT_LINE;
+			light_instance = line_light_sort[index].light_instance;
+			light = line_light_sort[index].light;
+			distance = line_light_sort[index].depth;
+		} else if (i >= omni_light_count + spot_light_count) {
 			index = i - (omni_light_count + spot_light_count);
 			light_data_ptr = &area_lights[index];
 			type = RSE::LIGHT_AREA;
@@ -1033,7 +1062,7 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 			energy *= light->param[RSE::LIGHT_PARAM_INTENSITY];
 
 			// Convert from Luminous Power to Luminous Intensity
-			if (type == RSE::LIGHT_OMNI) {
+			if (type == RSE::LIGHT_OMNI || type == RSE::LIGHT_LINE) {
 				energy *= 1.0 / (Math::PI * 4.0);
 			} else if (type == RSE::LIGHT_AREA) {
 				energy *= 1.0 / (Math::PI * 2.0);
@@ -1098,6 +1127,10 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 				light_data.color[1] /= surface_area;
 				light_data.color[2] /= surface_area;
 			}
+		}
+		if (type == RSE::LIGHT_LINE) {
+			_fill_line_light_data(light_data, light, light_transform, inverse_transform);
+			area_size = Vector2(light->line_length, light->line_radius); // Sizes its cluster box.
 		}
 		light_data.mask = light->cull_mask;
 
@@ -1254,6 +1287,10 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 
 	if (area_light_count) {
 		RD::get_singleton()->buffer_update(area_light_buffer, 0, sizeof(LightData) * area_light_count, area_lights);
+	}
+
+	if (line_light_count) {
+		RD::get_singleton()->buffer_update(line_light_buffer, 0, sizeof(LightData) * line_light_count, line_lights);
 	}
 
 	if (r_directional_light_count) {

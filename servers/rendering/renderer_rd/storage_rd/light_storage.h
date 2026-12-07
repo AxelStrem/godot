@@ -81,6 +81,9 @@ private:
 		Vector2 area_size = Vector2(1, 1);
 		bool area_normalize_energy = true;
 		RID area_texture;
+		float line_length = 1.0;
+		float line_radius = 0.05;
+		bool line_normalize_energy = true;
 		uint64_t version = 0;
 
 		Dependency dependency;
@@ -181,17 +184,27 @@ private:
 	uint32_t omni_light_count = 0;
 	uint32_t spot_light_count = 0;
 	uint32_t area_light_count = 0;
+	uint32_t line_light_count = 0;
 	LightData *omni_lights = nullptr;
 	LightData *spot_lights = nullptr;
 	LightData *area_lights = nullptr;
+	LightData *line_lights = nullptr;
 	LightInstanceDepthSort *omni_light_sort = nullptr;
 	LightInstanceDepthSort *spot_light_sort = nullptr;
 	LightInstanceDepthSort *area_light_sort = nullptr;
+	LightInstanceDepthSort *line_light_sort = nullptr;
 	RID omni_light_buffer;
 	RID spot_light_buffer;
 	RID area_light_buffer;
+	RID line_light_buffer;
 
 	ForwardIDType _light_type_to_forward_id_type(RSE::LightType p_type);
+
+	// Line lights, in line_light_storage.cpp.
+	void _line_light_buffers_create(uint32_t p_light_buffer_size);
+	void _line_light_buffers_free();
+	void _line_light_sort_add(LightInstance *p_light_instance, Light *p_light, const Transform3D &p_camera_transform);
+	void _fill_line_light_data(LightData &r_light_data, const Light *p_light, const Transform3D &p_light_transform, const Transform3D &p_inverse_transform);
 
 	/* DIRECTIONAL LIGHT DATA */
 
@@ -498,6 +511,8 @@ public:
 
 	virtual RID area_light_allocate() override;
 	virtual void area_light_initialize(RID p_light) override;
+	virtual RID line_light_allocate() override;
+	virtual void line_light_initialize(RID p_light) override;
 
 	virtual void light_free(RID p_rid) override;
 
@@ -530,6 +545,13 @@ public:
 	virtual bool light_area_get_normalize_energy(RID p_light) const override;
 	virtual void light_area_set_texture(RID p_light, RID p_texture) override;
 	virtual RID light_area_get_texture(RID p_light) const override;
+
+	virtual void light_line_set_length(RID p_light, float p_length) override;
+	virtual float light_line_get_length(RID p_light) const override;
+	virtual void light_line_set_radius(RID p_light, float p_radius) override;
+	virtual float light_line_get_radius(RID p_light) const override;
+	virtual void light_line_set_normalize_energy(RID p_light, bool p_enabled) override;
+	virtual bool light_line_get_normalize_energy(RID p_light) const override;
 
 	virtual RSE::LightType light_get_type(RID p_light) const override {
 		const Light *light = light_owner.get_or_null(p_light);
@@ -832,6 +854,7 @@ public:
 	RID get_omni_light_buffer() { return omni_light_buffer; }
 	RID get_spot_light_buffer() { return spot_light_buffer; }
 	RID get_area_light_buffer() { return area_light_buffer; }
+	RID get_line_light_buffer() { return line_light_buffer; }
 	RID get_directional_light_buffer() { return directional_light_buffer; }
 	uint32_t get_max_directional_lights() { return max_directional_lights; }
 	uint32_t get_directional_light_blend_splits(uint32_t p_directional_light_count) const {

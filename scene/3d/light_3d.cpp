@@ -475,6 +475,9 @@ Light3D::Light3D(RSE::LightType p_type) {
 		case RSE::LIGHT_AREA:
 			light = RenderingServer::get_singleton()->area_light_create();
 			break;
+		case RSE::LIGHT_LINE:
+			light = RenderingServer::get_singleton()->line_light_create();
+			break;
 		default: {
 		};
 	}

@@ -179,7 +179,7 @@ void LightStorage::light_set_param(RID p_light, RSE::LightParam p_param, float p
 void LightStorage::light_set_shadow(RID p_light, bool p_enabled) {
 	Light *light = light_owner.get_or_null(p_light);
 	ERR_FAIL_NULL(light);
-	if (light->type == RSE::LIGHT_AREA) {
+	if (light->type == RSE::LIGHT_AREA || light->type == RSE::LIGHT_LINE) {
 		light->shadow = false;
 	} else {
 		light->shadow = p_enabled;
@@ -407,7 +407,8 @@ AABB LightStorage::light_get_aabb(RID p_light) const {
 			float size = Math::sin(angle) * len;
 			return AABB(Vector3(-size, -size, -len), Vector3(size * 2, size * 2, len));
 		};
-		case RSE::LIGHT_OMNI: {
+		case RSE::LIGHT_OMNI:
+		case RSE::LIGHT_LINE: { // Not drawn here, see line_light_allocate().
 			float r = light->param[RSE::LIGHT_PARAM_RANGE];
 			return AABB(-Vector3(r, r, r), Vector3(r, r, r) * 2);
 		};

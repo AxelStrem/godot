@@ -1996,6 +1996,9 @@ void GI::SDFGI::pre_process_gi(const Transform3D &p_transform, RenderDataRD *p_r
 			lights[idx].color[1] = color.g;
 			lights[idx].color[2] = color.b;
 			lights[idx].type = RSG::light_storage->light_get_type(light);
+			if (lights[idx].type == RSE::LIGHT_LINE) {
+				lights[idx].type = RSE::LIGHT_OMNI; // SDFGI lights a line light as an omni light at its centre.
+			}
 
 			lights[idx].energy = RSG::light_storage->light_get_param(light, RSE::LIGHT_PARAM_ENERGY) * RSG::light_storage->light_get_param(light, RSE::LIGHT_PARAM_INDIRECT_ENERGY);
 			if (RendererSceneRenderRD::get_singleton()->is_using_physical_light_units()) {
@@ -2467,6 +2470,9 @@ void GI::SDFGI::render_static_lights(RenderDataRD *p_render_data, Ref<RenderScen
 				}
 
 				lights[idx].type = RSG::light_storage->light_get_type(light);
+				if (lights[idx].type == RSE::LIGHT_LINE) {
+					lights[idx].type = RSE::LIGHT_OMNI; // SDFGI lights a line light as an omni light at its centre.
+				}
 
 				Vector3 dir = -light_transform.basis.get_column(Vector3::AXIS_Z);
 				Vector2 area_size = RSG::light_storage->light_area_get_size(light);
@@ -2982,6 +2988,9 @@ void GI::VoxelGIInstance::update(bool p_update_light_instances, const Vector<RID
 				RID light = light_storage->light_instance_get_base_light(light_instance);
 
 				l.type = RSG::light_storage->light_get_type(light);
+				if (l.type == RSE::LIGHT_LINE) {
+					l.type = RSE::LIGHT_OMNI; // VoxelGI lights a line light as an omni light at its centre.
+				}
 				if (l.type == RSE::LIGHT_DIRECTIONAL && RSG::light_storage->light_directional_get_sky_mode(light) == RSE::LIGHT_DIRECTIONAL_SKY_MODE_SKY_ONLY) {
 					light_count--;
 					continue;
