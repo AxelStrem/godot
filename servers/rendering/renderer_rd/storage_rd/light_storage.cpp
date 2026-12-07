@@ -131,6 +131,9 @@ ForwardIDType LightStorage::_light_type_to_forward_id_type(RSE::LightType p_type
 		case RSE::LIGHT_AREA: {
 			return FORWARD_ID_TYPE_AREA_LIGHT;
 		} break;
+		case RSE::LIGHT_LINE: {
+			return FORWARD_ID_TYPE_LINE_LIGHT;
+		} break;
 		default: {
 			CRASH_NOW_MSG("Supplied LightType has no equivalent forward type.");
 		} break;
@@ -254,7 +257,7 @@ void LightStorage::light_set_param(RID p_light, RSE::LightParam p_param, float p
 void LightStorage::light_set_shadow(RID p_light, bool p_enabled) {
 	Light *light = light_owner.get_or_null(p_light);
 	ERR_FAIL_NULL(light);
-	light->shadow = p_enabled;
+	light->shadow = p_enabled && light->type != RSE::LIGHT_LINE; // Line lights cast no shadows.
 
 	light->version++;
 	light->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_LIGHT);
@@ -460,15 +463,15 @@ void LightStorage::light_area_set_use_node_scale(RID p_light, bool p_enabled) {
 	light->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_LIGHT);
 }
 
-void LightStorage::light_area_set_line_mode(RID p_light, bool p_enabled) {
+void LightStorage::light_area_set_billboard(RID p_light, bool p_enabled) {
 	Light *light = light_owner.get_or_null(p_light);
 	ERR_FAIL_NULL(light);
 
-	if (light->area_line_mode == p_enabled) {
+	if (light->area_billboard == p_enabled) {
 		return;
 	}
 
-	light->area_line_mode = p_enabled;
+	light->area_billboard = p_enabled;
 	light->version++;
 	light->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_LIGHT);
 }
@@ -478,11 +481,11 @@ bool LightStorage::light_area_get_use_node_scale(RID p_light) const {
 	return light->area_use_node_scale;
 }
 
-bool LightStorage::light_area_get_line_mode(RID p_light) const {
+bool LightStorage::light_area_get_billboard(RID p_light) const {
 	const Light *light = light_owner.get_or_null(p_light);
 	ERR_FAIL_NULL_V(light, false);
 
-	return light->area_line_mode;
+	return light->area_billboard;
 }
 
 void LightStorage::light_area_set_texture(RID p_light, RID p_texture) {
@@ -597,7 +600,7 @@ AABB LightStorage::light_get_aabb(RID p_light) const {
 		};
 		case RSE::LIGHT_AREA: {
 			float len = light->param[RSE::LIGHT_PARAM_RANGE];
-			if (light->area_line_mode) {
+			if (light->area_billboard) {
 				float half_length = light->area_size.x * 0.5f;
 				float half_width = light->area_size.y * 0.5f;
 				Vector3 half_extents = Vector3(half_length + len, half_width + len, half_width + len);
@@ -606,6 +609,12 @@ AABB LightStorage::light_get_aabb(RID p_light) const {
 			float width = light->area_size.x / 2.0 + len;
 			float height = light->area_size.y / 2.0 + len;
 			return AABB(-Vector3(width, height, 0), Vector3(width * 2, height * 2, -len));
+		};
+		case RSE::LIGHT_LINE: {
+			// A capsule of the range around the segment, which lies along local X.
+			float r = light->param[RSE::LIGHT_PARAM_RANGE] + light->line_radius;
+			float half_x = light->line_length / 2.0 + r;
+			return AABB(-Vector3(half_x, r, r), Vector3(half_x, r, r) * 2);
 		};
 		case RSE::LIGHT_DIRECTIONAL: {
 			return AABB();
@@ -728,6 +737,8 @@ void LightStorage::free_light_data() {
 		area_light_buffer = RID();
 	}
 
+	_line_light_buffers_free();
+
 	if (directional_lights != nullptr) {
 		memdelete_arr(directional_lights);
 		directional_lights = nullptr;
@@ -780,6 +791,8 @@ void LightStorage::set_max_lights(const uint32_t p_max_lights) {
 	area_light_buffer = RD::get_singleton()->storage_buffer_create(light_buffer_size);
 	area_light_sort = memnew_arr(LightInstanceDepthSort, max_lights);
 
+	_line_light_buffers_create(light_buffer_size);
+
 	max_directional_lights = RendererSceneRender::MAX_DIRECTIONAL_LIGHTS;
 	uint32_t directional_light_buffer_size = max_directional_lights * sizeof(DirectionalLightData);
 	directional_lights = memnew_arr(DirectionalLightData, max_directional_lights);
@@ -798,6 +811,7 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 	omni_light_count = 0;
 	spot_light_count = 0;
 	area_light_count = 0;
+	line_light_count = 0;
 
 	r_directional_light_soft_shadows = false;
 
@@ -1013,7 +1027,10 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 				area_light_sort[area_light_count].light = light;
 				area_light_sort[area_light_count].depth = distance;
 				area_light_count++;
-			}
+			} break;
+			case RSE::LIGHT_LINE: {
+				_line_light_sort_add(light_instance, light, p_camera_transform);
+			} break;
 		}
 
 		light_instance->last_pass = RSG::rasterizer->get_frame_number();
@@ -1034,9 +1051,14 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 		sorter.sort(area_light_sort, area_light_count);
 	}
 
+	if (line_light_count) {
+		SortArray<LightInstanceDepthSort> sorter;
+		sorter.sort(line_light_sort, line_light_count);
+	}
+
 	bool using_forward_ids = forward_id_storage->uses_forward_ids();
 
-	for (uint32_t i = 0; i < (omni_light_count + spot_light_count + area_light_count); i++) {
+	for (uint32_t i = 0; i < (omni_light_count + spot_light_count + area_light_count + line_light_count); i++) {
 		uint32_t index;
 		LightData *light_data_ptr;
 		RSE::LightType type;
@@ -1044,7 +1066,14 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 		Light *light;
 		real_t distance;
 
-		if (i >= omni_light_count + spot_light_count) {
+		if (i >= omni_light_count + spot_light_count + area_light_count) {
+			index = i - (omni_light_count + spot_light_count + area_light_count);
+			light_data_ptr = &line_lights[index];
+			type = RSE::LIGHT_LINE;
+			light_instance = line_light_sort[index].light_instance;
+			light = line_light_sort[index].light;
+			distance = line_light_sort[index].depth;
+		} else if (i >= omni_light_count + spot_light_count) {
 			index = i - (omni_light_count + spot_light_count);
 			light_data_ptr = &area_lights[index];
 			type = RSE::LIGHT_AREA;
@@ -1108,7 +1137,7 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 			energy *= light->param[RSE::LIGHT_PARAM_INTENSITY];
 
 			// Convert from Luminous Power to Luminous Intensity
-			if (type == RSE::LIGHT_OMNI) {
+			if (type == RSE::LIGHT_OMNI || type == RSE::LIGHT_LINE) {
 				energy *= 1.0 / (Math::PI * 4.0);
 			} else if (type == RSE::LIGHT_AREA) {
 				energy *= 1.0 / (Math::PI * 2.0);
@@ -1167,7 +1196,7 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 
 			float area_width = area_vec_a.length();
 			float area_height = area_vec_b.length();
-			light_data.pad0 = light->area_line_mode ? 1.0f : 0.0f;
+			light_data.pad0 = light->area_billboard ? 1.0f : 0.0f; // pad0 is the billboard flag, read by the Forward+ shader.
 
 			light_data.area_width[0] = area_vec_a.x;
 			light_data.area_width[1] = area_vec_a.y;
@@ -1181,7 +1210,7 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 			if (light->area_normalize_energy) {
 				// normalization to make larger lights output same amount of light as smaller lights with same energy
 				float surface_area = area_width * area_height;
-				if (light->area_line_mode) {
+				if (light->area_billboard) {
 					float line_length = area_width;
 					float effective_width = MAX(area_height, MAX(line_length * 0.0005f, 0.001f));
 					surface_area = line_length * effective_width;
@@ -1195,6 +1224,10 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 			light_data.spread_cos_angle = Math::cos(Math::deg_to_rad(light->area_spread_angle * 0.5f));
 			light_data.spread_attenuation = 1.0f / light->area_spread_attenuation;
 			light_data.spread_bleed = light->area_spread_bleed;
+		}
+		if (type == RSE::LIGHT_LINE) {
+			_fill_line_light_data(light_data, light, light_transform, inverse_transform);
+			area_size = Vector2(light->line_length, light->line_radius); // Sizes its cluster box.
 		}
 		light_data.mask = light->cull_mask;
 
@@ -1335,7 +1368,7 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 		light_instance->cull_mask = light->cull_mask;
 
 		// hook for subclass to do further processing.
-		RendererSceneRenderRD::get_singleton()->setup_added_light(type, light_transform, radius, spot_angle, area_size, light->area_line_mode);
+		RendererSceneRenderRD::get_singleton()->setup_added_light(type, light_transform, radius, spot_angle, area_size, light->area_billboard);
 
 		r_positional_light_count++;
 	}
@@ -1351,6 +1384,10 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 
 	if (area_light_count) {
 		RD::get_singleton()->buffer_update(area_light_buffer, 0, sizeof(LightData) * area_light_count, area_lights);
+	}
+
+	if (line_light_count) {
+		RD::get_singleton()->buffer_update(line_light_buffer, 0, sizeof(LightData) * line_light_count, line_lights);
 	}
 
 	if (r_directional_light_count) {

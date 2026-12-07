@@ -2525,6 +2525,7 @@ void RenderingServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("omni_light_create"), &RenderingServer::omni_light_create);
 	ClassDB::bind_method(D_METHOD("spot_light_create"), &RenderingServer::spot_light_create);
 	ClassDB::bind_method(D_METHOD("area_light_create"), &RenderingServer::area_light_create);
+	ClassDB::bind_method(D_METHOD("line_light_create"), &RenderingServer::line_light_create);
 
 	ClassDB::bind_method(D_METHOD("light_set_color", "light", "color"), &RenderingServer::light_set_color);
 	ClassDB::bind_method(D_METHOD("light_set_param", "light", "param", "value"), &RenderingServer::light_set_param);
@@ -2550,7 +2551,11 @@ void RenderingServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("light_area_set_spread_attenuation", "light", "attenuation"), &RenderingServer::light_area_set_spread_attenuation);
 	ClassDB::bind_method(D_METHOD("light_area_set_spread_bleed", "light", "bleed"), &RenderingServer::light_area_set_spread_bleed);
 	ClassDB::bind_method(D_METHOD("light_area_set_use_node_scale", "light", "enable"), &RenderingServer::light_area_set_use_node_scale);
-	ClassDB::bind_method(D_METHOD("light_area_set_line_mode", "light", "enable"), &RenderingServer::light_area_set_line_mode);
+	ClassDB::bind_method(D_METHOD("light_area_set_billboard", "light", "enable"), &RenderingServer::light_area_set_billboard);
+
+	ClassDB::bind_method(D_METHOD("light_line_set_length", "light", "length"), &RenderingServer::light_line_set_length);
+	ClassDB::bind_method(D_METHOD("light_line_set_radius", "light", "radius"), &RenderingServer::light_line_set_radius);
+	ClassDB::bind_method(D_METHOD("light_line_set_normalize_energy", "light", "enable"), &RenderingServer::light_line_set_normalize_energy);
 
 	ClassDB::bind_method(D_METHOD("light_projectors_set_filter", "filter"), &RenderingServer::light_projectors_set_filter);
 	ClassDB::bind_method(D_METHOD("lightmaps_set_bicubic_filter", "enable"), &RenderingServer::lightmaps_set_bicubic_filter);
@@ -2566,6 +2571,7 @@ void RenderingServer::_bind_methods() {
 	BIND_ENUM_CONSTANT(RSE::LIGHT_OMNI);
 	BIND_ENUM_CONSTANT(RSE::LIGHT_SPOT);
 	BIND_ENUM_CONSTANT(RSE::LIGHT_AREA);
+	BIND_ENUM_CONSTANT(RSE::LIGHT_LINE);
 
 	BIND_ENUM_CONSTANT(RSE::LIGHT_PARAM_ENERGY);
 	BIND_ENUM_CONSTANT(RSE::LIGHT_PARAM_INDIRECT_ENERGY);

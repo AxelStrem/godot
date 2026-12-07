@@ -1,0 +1,152 @@
+/**************************************************************************/
+/*  line_light_storage.cpp                                                */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+// The line light's part of LightStorage, kept apart from light_storage.cpp so that the fork's diff
+// against upstream there stays a handful of hooks.
+
+#include "light_storage.h"
+
+using namespace RendererRD;
+
+RID LightStorage::line_light_allocate() {
+	return light_owner.allocate_rid();
+}
+
+void LightStorage::line_light_initialize(RID p_light) {
+	_light_initialize(p_light, RSE::LIGHT_LINE);
+}
+
+void LightStorage::light_line_set_length(RID p_light, float p_length) {
+	Light *light = light_owner.get_or_null(p_light);
+	ERR_FAIL_NULL(light);
+	light->line_length = MAX(p_length, 0.0f);
+	// The light's bounds change with it.
+	light->version++;
+	light->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_LIGHT);
+}
+
+float LightStorage::light_line_get_length(RID p_light) const {
+	const Light *light = light_owner.get_or_null(p_light);
+	ERR_FAIL_NULL_V(light, 0.0);
+	return light->line_length;
+}
+
+void LightStorage::light_line_set_radius(RID p_light, float p_radius) {
+	Light *light = light_owner.get_or_null(p_light);
+	ERR_FAIL_NULL(light);
+	light->line_radius = MAX(p_radius, 0.0f);
+	light->version++;
+	light->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_LIGHT);
+}
+
+float LightStorage::light_line_get_radius(RID p_light) const {
+	const Light *light = light_owner.get_or_null(p_light);
+	ERR_FAIL_NULL_V(light, 0.0);
+	return light->line_radius;
+}
+
+void LightStorage::light_line_set_normalize_energy(RID p_light, bool p_enabled) {
+	Light *light = light_owner.get_or_null(p_light);
+	ERR_FAIL_NULL(light);
+	light->line_normalize_energy = p_enabled;
+}
+
+bool LightStorage::light_line_get_normalize_energy(RID p_light) const {
+	const Light *light = light_owner.get_or_null(p_light);
+	ERR_FAIL_NULL_V(light, true);
+	return light->line_normalize_energy;
+}
+
+void LightStorage::_line_light_buffers_create(uint32_t p_light_buffer_size) {
+	line_lights = memnew_arr(LightData, max_lights);
+	line_light_buffer = RD::get_singleton()->storage_buffer_create(p_light_buffer_size);
+	line_light_sort = memnew_arr(LightInstanceDepthSort, max_lights);
+}
+
+void LightStorage::_line_light_buffers_free() {
+	if (line_light_buffer.is_valid()) {
+		RD::get_singleton()->free_rid(line_light_buffer);
+		line_light_buffer = RID();
+	}
+
+	if (line_lights != nullptr) {
+		memdelete_arr(line_lights);
+		line_lights = nullptr;
+	}
+
+	if (line_light_sort != nullptr) {
+		memdelete_arr(line_light_sort);
+		line_light_sort = nullptr;
+	}
+}
+
+void LightStorage::_line_light_sort_add(LightInstance *p_light_instance, Light *p_light, const Transform3D &p_camera_transform) {
+	if (line_light_count >= max_lights) {
+		return;
+	}
+
+	const real_t distance = p_camera_transform.origin.distance_to(p_light_instance->transform.origin);
+
+	if (p_light->distance_fade && distance > p_light->distance_fade_begin + p_light->distance_fade_length) {
+		// Out of range, don't draw this light to improve performance.
+		return;
+	}
+
+	line_light_sort[line_light_count].light_instance = p_light_instance;
+	line_light_sort[line_light_count].light = p_light;
+	line_light_sort[line_light_count].depth = distance;
+	line_light_count++;
+}
+
+void LightStorage::_fill_line_light_data(LightData &r_light_data, const Light *p_light, const Transform3D &p_light_transform, const Transform3D &p_inverse_transform) {
+	// The segment lies along the light's local X axis, centred on its origin; lights ignore scale.
+	// `position` already holds the centre in view space, and the shader reads:
+	//   direction            the segment's axis, a unit vector in view space,
+	//   size                 half the segment's length,
+	//   inv_spot_attenuation the tube's radius (`cone_attenuation` in the shader).
+	Vector3 axis = p_inverse_transform.basis.xform(p_light_transform.basis.get_column(Vector3::AXIS_X)).normalized();
+	r_light_data.direction[0] = axis.x;
+	r_light_data.direction[1] = axis.y;
+	r_light_data.direction[2] = axis.z;
+
+	// A zero length would leave nothing to integrate over; a tiny one is a point light.
+	float length = MAX(p_light->line_length, 0.0001f);
+	r_light_data.size = length * 0.5;
+	r_light_data.inv_spot_attenuation = MAX(p_light->line_radius, 0.0001f);
+	r_light_data.cos_spot_angle = 0.0;
+
+	if (p_light->line_normalize_energy) {
+		// The colour is the intensity per metre of the segment. Spreading the light's energy over its
+		// length keeps the total the same at any length, and matches an omni light far away.
+		r_light_data.color[0] /= length;
+		r_light_data.color[1] /= length;
+		r_light_data.color[2] /= length;
+	}
+}

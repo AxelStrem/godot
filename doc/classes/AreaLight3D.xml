@@ -21,9 +21,9 @@
 			[b]Note:[/b] Setting attenuation to [code]2.0[/code] or higher may result in distant objects receiving minimal light, even when within range. For example, with a range of [code]4096[/code], an object at [code]100[/code] units is attenuated by a factor of [code]0.0001[/code]. With a default brightness of [code]1[/code], the light would not be visible at that distance.
 			[b]Note:[/b] Using negative values or values higher than [code]10.0[/code] may lead to unexpected results.
 		</member>
-		<member name="area_line_mode" type="bool" setter="set_area_line_mode" getter="is_area_line_mode" default="false">
-			If [code]true[/code], the area light is treated as a line light instead of a rectangular emitter. The line lies along the light's local X axis: [code]area_size.x[/code] is its length and [code]area_size.y[/code] its width. Rotate the node to orient the line along another axis.
-			[b]Note:[/b] Line mode is only implemented in the Forward+ renderer.
+		<member name="area_billboard" type="bool" setter="set_area_billboard" getter="is_area_billboard" default="false">
+			If [code]true[/code], the area light is a thin rectangle along the light's local X axis that turns about that axis to face each shaded point, and lights all around it instead of only in front: [code]area_size.x[/code] is its length and [code]area_size.y[/code] its width. Rotate the node to orient it along another axis. It costs as much to shade as a regular area light, and casts no shadows. For a tube-shaped light, use [code]LineLight3D[/code] instead.
+			[b]Note:[/b] Billboard mode is only implemented in the Forward+ renderer.
 		</member>
 		<member name="area_normalize_energy" type="bool" setter="set_area_normalize_energy" getter="is_area_normalizing_energy" default="true">
 			Defines whether the energy is normalized (divided) by the surface area of the light. If set to [code]true[/code], changing the size does not affect the total energy output, and does not dramatically alter the brightness of the scene.

@@ -141,6 +141,7 @@ public:
 		LIGHT_TYPE_OMNI,
 		LIGHT_TYPE_SPOT,
 		LIGHT_TYPE_AREA,
+		LIGHT_TYPE_LINE,
 	};
 
 	enum BoxType {
@@ -154,6 +155,7 @@ public:
 		ELEMENT_TYPE_AREA_LIGHT,
 		ELEMENT_TYPE_DECAL,
 		ELEMENT_TYPE_REFLECTION_PROBE,
+		ELEMENT_TYPE_LINE_LIGHT, // Last, so the shaders' offsets of the others stay as upstream has them.
 		ELEMENT_TYPE_MAX,
 	};
 
@@ -161,7 +163,7 @@ private:
 	ClusterBuilderSharedDataRD *shared = nullptr;
 
 	struct RenderElementData {
-		uint32_t type; // 0-4
+		uint32_t type; // 0-5
 		uint32_t touches_near;
 		uint32_t touches_far;
 		uint32_t original_index;
@@ -233,7 +235,7 @@ public:
 
 	void begin(const Transform3D &p_view_transform, const Projection &p_cam_projection, bool p_flip_y);
 
-	_FORCE_INLINE_ void add_light(LightType p_type, const Transform3D &p_transform, float p_radius, float p_spot_aperture, const Vector2 &p_area_size, bool p_area_line_mode = false) {
+	_FORCE_INLINE_ void add_light(LightType p_type, const Transform3D &p_transform, float p_radius, float p_spot_aperture, const Vector2 &p_area_size, bool p_area_billboard = false) {
 		if (p_type == LIGHT_TYPE_OMNI && cluster_count_by_type[ELEMENT_TYPE_OMNI_LIGHT] == max_elements_by_type) {
 			return; // Max number elements reached.
 		}
@@ -241,6 +243,9 @@ public:
 			return; // Max number elements reached.
 		}
 		if (p_type == LIGHT_TYPE_AREA && cluster_count_by_type[ELEMENT_TYPE_AREA_LIGHT] == max_elements_by_type) {
+			return; // Max number elements reached.
+		}
+		if (p_type == LIGHT_TYPE_LINE && cluster_count_by_type[ELEMENT_TYPE_LINE_LIGHT] == max_elements_by_type) {
 			return; // Max number elements reached.
 		}
 
@@ -332,9 +337,13 @@ public:
 			RendererRD::MaterialStorage::store_transform_transposed_3x4(xform, e.transform_inv);
 
 			cluster_count_by_type[ELEMENT_TYPE_SPOT_LIGHT]++;
+		} else if (p_type == LIGHT_TYPE_LINE) {
+			// A box around the segment, which lies along local X: p_area_size is its length and tube radius.
+			Vector3 scale = Vector3(p_area_size.x / 2.0 + p_area_size.y + radius, p_area_size.y + radius, p_area_size.y + radius);
+			_add_line_light_box(e, xform, scale);
 		} else { /* LIGHT_TYPE_AREA */
 			Vector3 scale;
-			if (p_area_line_mode) {
+			if (p_area_billboard) {
 				float half_length = p_area_size.x * 0.5f;
 				float half_width = p_area_size.y * 0.5f;
 				scale = Vector3(half_length + radius, half_width + radius, half_width + radius);
@@ -347,7 +356,7 @@ public:
 				//scale[i] *= s; // lights ignore scale
 				xform.basis.rows[i] /= s;
 			}
-			if (!p_area_line_mode) {
+			if (!p_area_billboard) {
 				xform.origin -= xform.basis.get_column(Vector3::AXIS_Z) * scale.z; // translate center to center of box
 			}
 
@@ -377,6 +386,37 @@ public:
 		}
 
 		render_element_count++;
+	}
+
+	_FORCE_INLINE_ void _add_line_light_box(RenderElementData &e, Transform3D xform, const Vector3 &p_scale) {
+		for (uint32_t i = 0; i < 3; i++) {
+			xform.basis.rows[i] /= xform.basis.rows[i].length(); // Lights ignore scale.
+		}
+
+		float depth = -xform.origin.z;
+		// Per axis, so that a long segment seen at an angle is not cut short.
+		float box_depth = xform.basis.xform_inv(Vector3(0, 0, -1)).abs().dot(p_scale);
+
+		if (camera_orthogonal) {
+			e.touches_near = (depth - box_depth) < z_near;
+		} else {
+			// Contains camera inside box.
+			Vector3 inside = xform.xform_inv(Vector3(0, 0, 0)).abs();
+			e.touches_near = inside.x < p_scale.x && inside.y < p_scale.y && inside.z < p_scale.z;
+		}
+
+		e.touches_far = depth + box_depth > z_far;
+
+		e.scale[0] = p_scale.x;
+		e.scale[1] = p_scale.y;
+		e.scale[2] = p_scale.z;
+
+		e.type = ELEMENT_TYPE_LINE_LIGHT;
+		e.original_index = cluster_count_by_type[ELEMENT_TYPE_LINE_LIGHT];
+
+		RendererRD::MaterialStorage::store_transform_transposed_3x4(xform, e.transform_inv);
+
+		cluster_count_by_type[ELEMENT_TYPE_LINE_LIGHT]++;
 	}
 
 	_FORCE_INLINE_ void add_box(BoxType p_box_type, const Transform3D &p_transform, const Vector3 &p_half_size) {

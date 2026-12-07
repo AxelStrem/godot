@@ -1021,14 +1021,14 @@ void light_process_area(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 	}
 #endif
 	half EPSILON = half(1e-7);
-	bool line_mode = area_lights.data[idx].pad0 > 0.5;
+	bool billboard = area_lights.data[idx].pad0 > 0.5;
 	hvec3 area_width = hvec3(area_lights.data[idx].area_width);
 	hvec3 area_height = hvec3(area_lights.data[idx].area_height);
 
 	half width_len = length(area_width);
 	half height_len = length(area_height);
 
-	if ((!line_mode && (width_len < EPSILON || height_len < EPSILON)) || (line_mode && width_len < EPSILON)) {
+	if ((!billboard && (width_len < EPSILON || height_len < EPSILON)) || (billboard && width_len < EPSILON)) {
 		return;
 	}
 
@@ -1037,7 +1037,7 @@ void light_process_area(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 	hvec3 area_direction = hvec3(area_lights.data[idx].direction);
 	vec3 points[4];
 
-	if (!line_mode && dot(area_direction, light_to_vert) <= 0) {
+	if (!billboard && dot(area_direction, light_to_vert) <= 0) {
 		return; // vertex is behind light
 	}
 
@@ -1054,7 +1054,7 @@ void light_process_area(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 	half attenuation_distance;
 	hvec3 pos_local_to_light = hvec3(0.0);
 	half spread_atten = half(1.0);
-	if (line_mode) {
+	if (billboard) {
 		area_a_dir = normalize(area_width);
 		a_len = width_len;
 		b_len = max(height_len, max(half(0.001), a_len * half(0.0005)));
@@ -1123,7 +1123,7 @@ void light_process_area(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 		points[3] = area_lights.data[idx].position - h_area_width + h_area_height - vertex;
 	}
 
-	if (!line_mode) {
+	if (!billboard) {
 		half spread_cos = half(area_lights.data[idx].spread_cos_angle);
 		half spread_bleed = half(area_lights.data[idx].spread_bleed);
 		if (spread_cos > half(1e-4)) {
@@ -1163,7 +1163,7 @@ void light_process_area(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 
 #ifndef SHADOWS_DISABLED
 	// Area light shadow.
-	if (!line_mode && light_attenuation_raw > HALF_FLT_MIN && area_lights.data[idx].shadow_opacity > 0.001) {
+	if (!billboard && light_attenuation_raw > HALF_FLT_MIN && area_lights.data[idx].shadow_opacity > 0.001) {
 		// there is a shadowmap
 		vec2 texel_size = scene_data_block.data.shadow_atlas_pixel_size;
 		vec4 base_uv_rect = area_lights.data[idx].atlas_rect;
@@ -1292,7 +1292,7 @@ void light_process_area(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 	ltc_evaluate(vec3(normal), vec3(eye_vec), mat3(1), points, area_lights.data[idx].projector_rect, max_mipmap, area_light_atlas, SAMPLER_LINEAR_WITH_MIPMAPS_CLAMP, ltc_diffuse, ltc_diffuse_tex_color);
 
 #if !defined(SPECULAR_DISABLED) || (defined(LIGHT_CODE_USED) && defined(AREA_LIGHT_CODE_USED))
-	if (line_mode) {
+	if (billboard) {
 		ltc_evaluate_specular(vec3(normal), vec3(eye_vec), roughness, points, area_lights.data[idx].projector_rect, max_mipmap, area_light_atlas, SAMPLER_LINEAR_WITH_MIPMAPS_CLAMP, ltc_lut1, ltc_lut2, ltc_specular, ltc_fresnel, ltc_specular_tex_color);
 		float low_roughness_mix = smoothstep(0.08, 0.0, float(roughness));
 		float capsule_specular = line_capsule_specular_fallback(line_points, vec3(normal), vec3(eye_vec), float(b_half_len));
@@ -1341,7 +1341,7 @@ void light_process_area(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 	vec3 albedo_highp = vec3(albedo);
 	float alpha_highp = float(alpha);
 	vec3 normal_highp = vec3(normal);
-	vec3 light_highp = normalize(vec3((line_mode ? light_center : closest_light_point) - hvec3(vertex)));
+	vec3 light_highp = normalize(vec3((billboard ? light_center : closest_light_point) - hvec3(vertex)));
 	vec3 view_highp = vec3(eye_vec);
 	float specular_amount_highp = float(area_lights.data[idx].specular_amount);
 	vec3 light_color_highp = vec3(color);
@@ -1375,7 +1375,7 @@ void light_process_area(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 	}
 #endif
 #ifdef LIGHT_TRANSMITTANCE_USED
-	if (!line_mode) {
+	if (!billboard) {
 		half transmittance_z = transmittance_depth;
 		transmittance_color.a *= light_attenuation_raw; // not including shadows or ltc falloff
 #ifndef SHADOWS_DISABLED
@@ -1419,7 +1419,7 @@ void light_process_area(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 	vec3 cc_specular_tex_color = vec3(1.0);
 	float cc_specular_ltc = 0.0;
 	vec2 cc_fresnel;
-	if (line_mode) {
+	if (billboard) {
 		ltc_evaluate_specular(vec3(vertex_normal), vec3(eye_vec), sqrt(mix(0.001, 0.1, float(clearcoat_roughness))), points, area_lights.data[idx].projector_rect, max_mipmap, area_light_atlas, SAMPLER_LINEAR_WITH_MIPMAPS_CLAMP, ltc_lut1, ltc_lut2, cc_specular_ltc, cc_fresnel, cc_specular_tex_color);
 	} else {
 		ltc_evaluate_specular(vec3(vertex_normal), vec3(eye_vec), sqrt(mix(0.001, 0.1, float(clearcoat_roughness))), points, area_lights.data[idx].projector_rect, max_mipmap, area_light_atlas, SAMPLER_LINEAR_WITH_MIPMAPS_CLAMP, ltc_lut1, ltc_lut2, cc_specular_ltc, cc_fresnel, cc_specular_tex_color);
@@ -1433,7 +1433,7 @@ void light_process_area(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 #if defined(DIFFUSE_TOON)
 		float backface_ltc_diffuse = 0.0;
 		vec3 backface_ltc_tex_color_discard = vec3(1.0);
-		if (line_mode) {
+		if (billboard) {
 			ltc_evaluate(vec3(-normal), vec3(eye_vec), mat3(1), points, vec4(0.0), max_mipmap, area_light_atlas, SAMPLER_LINEAR_WITH_MIPMAPS_CLAMP, backface_ltc_diffuse, backface_ltc_tex_color_discard);
 		} else {
 			ltc_evaluate(vec3(-normal), vec3(eye_vec), mat3(1), points, vec4(0.0), max_mipmap, area_light_atlas, SAMPLER_LINEAR_WITH_MIPMAPS_CLAMP, backface_ltc_diffuse, backface_ltc_tex_color_discard);
@@ -1446,7 +1446,7 @@ void light_process_area(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 #endif // DIFFUSE_TOON
 
 #if defined(LIGHT_BACKLIGHT_USED)
-		if (!line_mode) {
+		if (!billboard) {
 			// backlight can't use ltc_diffuse_tex_color, because for backface pixels texture would have to sampled for opposite normal direction.
 			diffuse_light += color * max(half(solid_angle / M_PI) - half(ltc_diffuse), half(0.0)) * backlight * isotropic_light_color * light_attenuation_ltc;
 		}
@@ -1454,7 +1454,7 @@ void light_process_area(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 	}
 
 #if defined(LIGHT_RIM_USED) // same as for point lights
-	if (!line_mode) {
+	if (!billboard) {
 	half cNdotV = max(dot(normal, eye_vec), half(1e-4));
 	half rim_light = pow(max(half(1e-4), half(1.0) - cNdotV), max(half(0.0), (half(1.0) - roughness) * half(16.0)));
 	diffuse_light += rim_light * rim * mix(hvec3(1.0), albedo, rim_tint) * isotropic_light_color * color * half(solid_angle) * light_attenuation_ltc;

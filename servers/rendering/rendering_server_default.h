@@ -487,6 +487,7 @@ public:
 	FUNCRIDSPLIT(omni_light)
 	FUNCRIDSPLIT(spot_light)
 	FUNCRIDSPLIT(area_light)
+	FUNCRIDSPLIT(line_light)
 
 	FUNC2(light_set_color, RID, const Color &)
 	FUNC3(light_set_param, RID, RSE::LightParam, float)
@@ -509,11 +510,15 @@ public:
 	FUNC2(light_area_set_size, RID, const Vector2 &)
 	FUNC2(light_area_set_normalize_energy, RID, bool)
 	FUNC2(light_area_set_use_node_scale, RID, bool)
-	FUNC2(light_area_set_line_mode, RID, bool)
+	FUNC2(light_area_set_billboard, RID, bool)
 	FUNC2(light_area_set_texture, RID, RID)
 	FUNC2(light_area_set_spread_angle, RID, float)
 	FUNC2(light_area_set_spread_attenuation, RID, float)
 	FUNC2(light_area_set_spread_bleed, RID, float)
+
+	FUNC2(light_line_set_length, RID, float)
+	FUNC2(light_line_set_radius, RID, float)
+	FUNC2(light_line_set_normalize_energy, RID, bool)
 
 	/* PROBE API */
 

@@ -36,6 +36,7 @@
 #include "editor/editor_undo_redo_manager.h"
 #include "editor/scene/3d/node_3d_editor_plugin.h"
 #include "scene/3d/light_3d.h"
+#include "scene/3d/line_light_3d.h"
 
 Light3DGizmoPlugin::Light3DGizmoPlugin() {
 	// Enable vertex colors for the materials below as the gizmo color depends on the light color.
@@ -47,6 +48,7 @@ Light3DGizmoPlugin::Light3DGizmoPlugin() {
 	create_icon_material("light_omni_icon", EditorNode::get_singleton()->get_editor_theme()->get_icon(SNAME("GizmoLight"), EditorStringName(EditorIcons)));
 	create_icon_material("light_spot_icon", EditorNode::get_singleton()->get_editor_theme()->get_icon(SNAME("GizmoSpotLight"), EditorStringName(EditorIcons)));
 	create_icon_material("light_area_icon", EditorNode::get_singleton()->get_editor_theme()->get_icon(SNAME("GizmoAreaLight"), EditorStringName(EditorIcons)));
+	create_icon_material("light_line_icon", EditorNode::get_singleton()->get_editor_theme()->get_icon(SNAME("GizmoLineLight"), EditorStringName(EditorIcons)));
 
 	create_handle_material("handles");
 	create_handle_material("handles_billboard", true);
@@ -65,6 +67,9 @@ int Light3DGizmoPlugin::get_priority() const {
 }
 
 String Light3DGizmoPlugin::get_handle_name(const EditorNode3DGizmo *p_gizmo, int p_id, bool p_secondary) const {
+	if (Object::cast_to<LineLight3D>(p_gizmo->get_node_3d())) {
+		return p_id == 0 ? "Line length" : "Range";
+	}
 	if (p_id == 0) {
 		if (Object::cast_to<AreaLight3D>(p_gizmo->get_node_3d())) {
 			return "Area width";
@@ -82,6 +87,10 @@ String Light3DGizmoPlugin::get_handle_name(const EditorNode3DGizmo *p_gizmo, int
 
 Variant Light3DGizmoPlugin::get_handle_value(const EditorNode3DGizmo *p_gizmo, int p_id, bool p_secondary) const {
 	Light3D *light = Object::cast_to<Light3D>(p_gizmo->get_node_3d());
+	LineLight3D *ll = Object::cast_to<LineLight3D>(light);
+	if (ll) {
+		return p_id == 0 ? Variant(ll->get_line_length()) : Variant(ll->get_param(Light3D::PARAM_RANGE));
+	}
 	if (p_id == 0) {
 		AreaLight3D *al = Object::cast_to<AreaLight3D>(light);
 		if (al) {
@@ -111,6 +120,24 @@ void Light3DGizmoPlugin::set_handle(const EditorNode3DGizmo *p_gizmo, int p_id, 
 	Vector3 ray_dir = p_camera->project_ray_normal(p_point);
 
 	Vector3 s[2] = { gi.xform(ray_from), gi.xform(ray_from + ray_dir * 4096) };
+	LineLight3D *ll = Object::cast_to<LineLight3D>(light);
+	if (ll) {
+		// Length is dragged along local X (the handle sits at the segment's end), range along local Y.
+		const Vector3 axis = p_id == 0 ? Vector3(4096, 0, 0) : Vector3(0, 4096, 0);
+		Vector3 ra, rb;
+		Geometry3D::get_closest_points_between_segments(Vector3(), axis, s[0], s[1], ra, rb);
+		float d = p_id == 0 ? ra.x * 2 : ra.y;
+		if (Node3DEditor::get_singleton()->is_snap_enabled()) {
+			d = Math::snapped(d, Node3DEditor::get_singleton()->get_translate_snap());
+		}
+		d = MAX(d, 0.0f);
+		if (p_id == 0) {
+			ll->set_line_length(d);
+		} else {
+			ll->set_param(Light3D::PARAM_RANGE, d);
+		}
+		return;
+	}
 	if (p_id == 0) {
 		if (Object::cast_to<SpotLight3D>(light)) {
 			Vector3 ra, rb;
@@ -204,6 +231,29 @@ void Light3DGizmoPlugin::set_handle(const EditorNode3DGizmo *p_gizmo, int p_id, 
 
 void Light3DGizmoPlugin::commit_handle(const EditorNode3DGizmo *p_gizmo, int p_id, bool p_secondary, const Variant &p_restore, bool p_cancel) {
 	Light3D *light = Object::cast_to<Light3D>(p_gizmo->get_node_3d());
+	LineLight3D *ll = Object::cast_to<LineLight3D>(light);
+	if (ll) {
+		if (p_cancel) {
+			if (p_id == 0) {
+				ll->set_line_length(p_restore);
+			} else {
+				ll->set_param(Light3D::PARAM_RANGE, p_restore);
+			}
+			return;
+		}
+		EditorUndoRedoManager *ur = EditorUndoRedoManager::get_singleton();
+		if (p_id == 0) {
+			ur->create_action(TTR("Change Line Light Length"));
+			ur->add_do_method(ll, "set_line_length", ll->get_line_length());
+			ur->add_undo_method(ll, "set_line_length", p_restore);
+		} else {
+			ur->create_action(TTR("Change Light Radius"));
+			ur->add_do_method(ll, "set_param", Light3D::PARAM_RANGE, ll->get_param(Light3D::PARAM_RANGE));
+			ur->add_undo_method(ll, "set_param", Light3D::PARAM_RANGE, p_restore);
+		}
+		ur->commit_action();
+		return;
+	}
 	if (p_cancel) {
 		AreaLight3D *al = Object::cast_to<AreaLight3D>(light);
 		if (al) {
@@ -414,6 +464,57 @@ void Light3DGizmoPlugin::redraw(EditorNode3DGizmo *p_gizmo) {
 		}
 
 		const Ref<Material> icon = get_material("light_area_icon", p_gizmo);
+		p_gizmo->add_unscaled_billboard(icon, 0.05, color);
+	}
+
+	if (Object::cast_to<LineLight3D>(light)) {
+		LineLight3D *ll = Object::cast_to<LineLight3D>(light);
+		const float h = ll->get_line_length() * 0.5;
+
+		// The segment itself is drawn even when unselected, as it is the light's shape.
+		Vector<Vector3> segment = { Vector3(-h, 0, 0), Vector3(h, 0, 0) };
+		p_gizmo->add_lines(segment, get_material("lines_primary", p_gizmo), false, color);
+
+		if (p_gizmo->is_selected()) {
+			// The range is a capsule around the segment: four lines along it, a ring at each end and half-circle caps.
+			const float r = ll->get_param(Light3D::PARAM_RANGE);
+			Vector<Vector3> points;
+			for (int k = 0; k < 4; k++) {
+				const Vector3 o = k == 0 ? Vector3(0, r, 0) : (k == 1 ? Vector3(0, -r, 0) : (k == 2 ? Vector3(0, 0, r) : Vector3(0, 0, -r)));
+				points.push_back(Vector3(-h, 0, 0) + o);
+				points.push_back(Vector3(h, 0, 0) + o);
+			}
+			for (int i = 0; i < 120; i++) {
+				const float ra = Math::deg_to_rad((float)(i * 3));
+				const float rb = Math::deg_to_rad((float)((i + 1) * 3));
+				const Point2 a = Vector2(Math::sin(ra), Math::cos(ra)) * r;
+				const Point2 b = Vector2(Math::sin(rb), Math::cos(rb)) * r;
+
+				for (int side = -1; side <= 1; side += 2) {
+					points.push_back(Vector3(side * h, a.x, a.y));
+					points.push_back(Vector3(side * h, b.x, b.y));
+				}
+
+				// Half circles: sin >= 0 bulges towards +X, mirrored for the other end.
+				if (i < 60) {
+					for (int side = -1; side <= 1; side += 2) {
+						points.push_back(Vector3(side * (h + a.x), a.y, 0));
+						points.push_back(Vector3(side * (h + b.x), b.y, 0));
+						points.push_back(Vector3(side * (h + a.x), 0, a.y));
+						points.push_back(Vector3(side * (h + b.x), 0, b.y));
+					}
+				}
+			}
+			p_gizmo->add_lines(points, get_material("lines_secondary", p_gizmo), false, color);
+
+			Vector<Vector3> handles = {
+				Vector3(h, 0, 0),
+				Vector3(0, r, 0)
+			};
+			p_gizmo->add_handles(handles, get_material("handles"));
+		}
+
+		const Ref<Material> icon = get_material("light_line_icon", p_gizmo);
 		p_gizmo->add_unscaled_billboard(icon, 0.05, color);
 	}
 }

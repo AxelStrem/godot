@@ -51,6 +51,9 @@ public:
 	virtual RID area_light_allocate() = 0;
 	virtual void area_light_initialize(RID p_rid) = 0;
 
+	virtual RID line_light_allocate() = 0;
+	virtual void line_light_initialize(RID p_rid) = 0;
+
 	virtual void light_free(RID p_rid) = 0;
 
 	virtual void light_set_color(RID p_light, const Color &p_color) = 0;
@@ -83,8 +86,8 @@ public:
 	virtual bool light_area_get_normalize_energy(RID p_light) const = 0;
 	virtual void light_area_set_use_node_scale(RID p_light, bool p_enabled) = 0;
 	virtual bool light_area_get_use_node_scale(RID p_light) const = 0;
-	virtual void light_area_set_line_mode(RID p_light, bool p_enabled) = 0;
-	virtual bool light_area_get_line_mode(RID p_light) const = 0;
+	virtual void light_area_set_billboard(RID p_light, bool p_enabled) = 0;
+	virtual bool light_area_get_billboard(RID p_light) const = 0;
 	virtual void light_area_set_texture(RID p_light, RID p_texture) = 0;
 	virtual RID light_area_get_texture(RID p_light) const = 0;
 	virtual void light_area_set_spread_angle(RID p_light, float p_angle) = 0;
@@ -93,6 +96,13 @@ public:
 	virtual float light_area_get_spread_attenuation(RID p_light) const = 0;
 	virtual void light_area_set_spread_bleed(RID p_light, float p_bleed) = 0;
 	virtual float light_area_get_spread_bleed(RID p_light) const = 0;
+
+	virtual void light_line_set_length(RID p_light, float p_length) = 0;
+	virtual float light_line_get_length(RID p_light) const = 0;
+	virtual void light_line_set_radius(RID p_light, float p_radius) = 0;
+	virtual float light_line_get_radius(RID p_light) const = 0;
+	virtual void light_line_set_normalize_energy(RID p_light, bool p_enabled) = 0;
+	virtual bool light_line_get_normalize_energy(RID p_light) const = 0;
 
 	virtual bool light_has_shadow(RID p_light) const = 0;
 

@@ -179,7 +179,7 @@ void LightStorage::light_set_param(RID p_light, RSE::LightParam p_param, float p
 void LightStorage::light_set_shadow(RID p_light, bool p_enabled) {
 	Light *light = light_owner.get_or_null(p_light);
 	ERR_FAIL_NULL(light);
-	if (light->type == RSE::LIGHT_AREA) {
+	if (light->type == RSE::LIGHT_AREA || light->type == RSE::LIGHT_LINE) {
 		light->shadow = false;
 	} else {
 		light->shadow = p_enabled;
@@ -382,24 +382,24 @@ bool LightStorage::light_area_get_use_node_scale(RID p_light) const {
 	return light->area_use_node_scale;
 }
 
-void LightStorage::light_area_set_line_mode(RID p_light, bool p_enabled) {
+void LightStorage::light_area_set_billboard(RID p_light, bool p_enabled) {
 	Light *light = light_owner.get_or_null(p_light);
 	ERR_FAIL_NULL(light);
 
-	if (light->area_line_mode == p_enabled) {
+	if (light->area_billboard == p_enabled) {
 		return;
 	}
 
-	light->area_line_mode = p_enabled;
+	light->area_billboard = p_enabled;
 	light->version++;
 	light->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_LIGHT);
 }
 
-bool LightStorage::light_area_get_line_mode(RID p_light) const {
+bool LightStorage::light_area_get_billboard(RID p_light) const {
 	const Light *light = light_owner.get_or_null(p_light);
 	ERR_FAIL_NULL_V(light, false);
 
-	return light->area_line_mode;
+	return light->area_billboard;
 }
 
 void LightStorage::light_area_set_texture(RID p_light, RID p_texture) {
@@ -492,13 +492,14 @@ AABB LightStorage::light_get_aabb(RID p_light) const {
 			float size = Math::sin(angle) * len;
 			return AABB(Vector3(-size, -size, -len), Vector3(size * 2, size * 2, len));
 		};
-		case RSE::LIGHT_OMNI: {
+		case RSE::LIGHT_OMNI:
+		case RSE::LIGHT_LINE: { // Not drawn here, see line_light_allocate().
 			float r = light->param[RSE::LIGHT_PARAM_RANGE];
 			return AABB(-Vector3(r, r, r), Vector3(r, r, r) * 2);
 		};
 		case RSE::LIGHT_AREA: {
 			float len = light->param[RSE::LIGHT_PARAM_RANGE];
-			if (light->area_line_mode) {
+			if (light->area_billboard) {
 				Vector3 half_extents = Vector3(light->area_size.x * 0.5f + len, light->area_size.y * 0.5f + len, light->area_size.y * 0.5f + len);
 				return AABB(-half_extents, half_extents * 2.0f);
 			}
