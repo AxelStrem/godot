@@ -207,6 +207,7 @@ void EditorColorMap::create() {
 	add_conversion_exception("GizmoLight");
 	add_conversion_exception("GizmoLightmapGI");
 	add_conversion_exception("GizmoLightmapProbe");
+	add_conversion_exception("GizmoLineLight");
 	add_conversion_exception("GizmoReflectionProbe");
 	add_conversion_exception("GizmoSpotLight");
 	add_conversion_exception("GizmoVoxelGI");
