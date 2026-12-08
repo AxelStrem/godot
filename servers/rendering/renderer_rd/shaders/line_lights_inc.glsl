@@ -8,9 +8,9 @@
 // ordinary light from normalize(F) with an attenuation of |F|: exact for Lambert, and Burley, the
 // wrap and the toon models get a sensible direction to work with.
 //
-// Specular is a point light at the representative point (Karis 2013, "Real Shading in Unreal
-// Engine 4"): the point of the segment nearest the reflection ray, moved towards the ray by the
-// tube's radius, with the energy normalised for the segment's length and the tube's radius.
+// Specular is the GGX lobe integrated over the segment with the area light's LTC tables
+// (line_light_ltc()), so the highlight has the length and the fading ends the segment gives it at
+// any roughness and view angle. Anisotropy is ignored, as it is for area lights.
 //
 // The emission limits (line_light_emission()) scale both, and are tested first, so that a pixel outside
 // the light's wedge or beyond its end angle costs little more than the range test.
@@ -55,6 +55,63 @@ half line_light_shadow(uint idx, vec3 vertex, hvec3 normal) {
 	return mix(half(1.0), sample_omni_pcf_shadow(shadow_atlas, line_lights.data[idx].soft_shadow_scale / shadow_sample.z, pos, uv_rect, flip_offset, depth, scene_data_block.data.taa_frame_count), half(line_lights.data[idx].shadow_opacity));
 }
 #endif
+
+// The specular lobe integrated over the segment from `p_a` to `p_b`, both relative to the shaded point,
+// for a segment of unit intensity per metre (Heitz and Hill 2017, "Real-Time Line- and Disk-Light Shading
+// with Linearly Transformed Cosines"). The area light's LTC tables turn the GGX lobe into a clamped
+// cosine, where a line has a closed form; the segment is a thin tube, its width scaled as the transform
+// scales it. `r_fresnel` gets the tables' Fresnel terms, as ltc_evaluate_specular() gives them.
+float line_light_ltc(vec3 p_normal, vec3 p_eye_vec, float p_roughness, vec3 p_a, vec3 p_b, out vec2 r_fresnel) {
+	float theta = acos_approx(dot(p_normal, p_eye_vec));
+	vec2 lut_pos = vec2(max(p_roughness, 0.02), theta / (0.5 * M_PI));
+	vec2 lut_uv = lut_pos * (63.0 / 64.0) + vec2(0.5 / 64.0);
+	vec4 M_brdf_abcd = texture(ltc_lut1, lut_uv);
+	vec3 M_brdf_e_mag_fres = texture(ltc_lut2, lut_uv).xyz;
+	r_fresnel = M_brdf_e_mag_fres.yz;
+	float scale = 1.0 / (M_brdf_abcd.x * M_brdf_e_mag_fres.x - M_brdf_abcd.y * M_brdf_abcd.w);
+	mat3 M_inv = mat3(
+			vec3(0, 0, 1.0 / M_brdf_abcd.z),
+			vec3(-M_brdf_abcd.w * scale, M_brdf_abcd.x * scale, 0),
+			vec3(-M_brdf_e_mag_fres.x * scale, M_brdf_abcd.y * scale, 0));
+
+	// The tables' frame, as ltc_evaluate() builds it: the normal is +Y, and the view lies in the YZ plane.
+	vec3 z = -normalize(p_eye_vec - p_normal * dot(p_eye_vec, p_normal));
+	vec3 x = cross(p_normal, z);
+	M_inv = M_inv * transpose(mat3(x, p_normal, z));
+
+	// The tube's width after the transform, across the plane through the segment and the shaded point.
+	vec3 plane = cross(p_a, p_b);
+	float plane_length = length(plane);
+	if (plane_length < 1e-8) {
+		// The shaded point is on the axis' line, where the tube is seen end-on.
+		return 0.0;
+	}
+	float width = 1.0 / length(inverse(transpose(M_inv)) * (plane / plane_length));
+
+	vec3 a = M_inv * p_a;
+	vec3 b = M_inv * p_b;
+	if (a.y <= 0.0 && b.y <= 0.0) {
+		return 0.0;
+	}
+	if (a.y < 0.0) {
+		a = (a * b.y - b * a.y) / (b.y - a.y);
+	} else if (b.y < 0.0) {
+		b = (b * a.y - a * b.y) / (a.y - b.y);
+	}
+
+	// The clamped cosine over the line, in coordinates along it from the foot of the perpendicular.
+	vec3 wt = normalize(b - a);
+	float l_a = dot(a, wt);
+	float l_b = dot(b, wt);
+	vec3 po = a - l_a * wt;
+	float d = max(length(po), 1e-6);
+	float d2 = d * d;
+	float f_po = (l_b / (d * (d2 + l_b * l_b)) + atan(l_b / d) / d2) - (l_a / (d * (d2 + l_a * l_a)) + atan(l_a / d) / d2);
+	float f_wt = (l_b * l_b / (d * (d2 + l_b * l_b))) - (l_a * l_a / (d * (d2 + l_a * l_a)));
+	// The paper's integral is per unit of the tube's radius, and a tube of unit intensity per metre is
+	// half a unit of radiance-radius: hence 2 pi, where the diffuse equivalent would be pi.
+	return max(width * (f_po * po.y + f_wt * wt.y) / (2.0 * M_PI), 0.0);
+}
 
 void light_process_line(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, hvec3 f0, half roughness, half metallic, hvec3 albedo, inout half alpha, vec2 screen_uv, hvec3 energy_compensation,
 #ifdef LIGHT_BACKLIGHT_USED
@@ -189,53 +246,35 @@ void light_process_line(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, hvec
 			specular_light);
 
 #if !defined(LIGHT_CODE_USED) && !defined(SPECULAR_TOON) && !defined(SPECULAR_DISABLED)
-	if (roughness <= half(0.0) || specular_amount <= half(0.0)) {
+	if (specular_amount <= half(0.0)) {
 		return;
 	}
 
-	// Specular: the representative point.
-	vec3 r = reflect(-vec3(eye_vec), n);
-	vec3 seg_start = to_center - axis * half_length;
-	vec3 seg = axis * (2.0 * half_length);
-	float r_dot_seg = dot(r, seg);
-	float t = (dot(r, seg_start) * r_dot_seg - dot(seg_start, seg)) / max(dot(seg, seg) - r_dot_seg * r_dot_seg, 1e-6);
-	vec3 closest = seg_start + seg * clamp(t, 0.0, 1.0);
-	vec3 to_ray = dot(closest, r) * r - closest;
-	closest += to_ray * clamp(tube_radius / max(length(to_ray), 1e-6), 0.0, 1.0);
-	float d_spec = max(length(closest), 0.0001);
+	// Specular: the LTC lobe integrated over the segment. At low roughness a line with no thickness
+	// would reflect as a needle the tube does not, so the tube widens the lobe as it would a point
+	// light's, by its radius over the distance.
+	vec3 seg_a = to_center - axis * half_length;
+	vec3 seg_b = to_center + axis * half_length;
+	float tube_alpha = tube_radius / (2.0 * max(d_near, 0.0001));
+	float a = float(roughness) * float(roughness);
+	float spec_roughness = sqrt(min(a + tube_alpha, 1.0));
+	vec2 fresnel;
+	float spec = line_light_ltc(n, vec3(eye_vec), spec_roughness, seg_a, seg_b, fresnel);
+	half f90 = clamp(dot(f0, hvec3(50.0 * 0.33)), metallic, half(1.0));
+	hvec3 fresnel_color = f0 * max(half(fresnel.x), half(0.0)) + (f90 - f0) * max(half(fresnel.y), half(0.0));
+	half spec_attenuation = half(min(spec * falloff, 60000.0));
+	half cc_attenuation = half(1.0);
 
-	// The point carries the whole segment's intensity. Spreading the highlight along the segment and
-	// across the tube widens the lobe, so its peak is lowered to keep the energy: alpha / alpha' for
-	// the length, (alpha / alpha')^2 for the tube, as Karis does for tube lights.
-	float a = max(float(roughness) * float(roughness), 0.001);
-	float a_length = clamp(a + half_length / (2.0 * d_spec), 0.0, 1.0);
-	float a_tube = clamp(a + tube_radius / (2.0 * d_spec), 0.0, 1.0);
-	float normalization = (a / a_length) * (a / a_tube) * (a / a_tube);
-	float spec_intensity = window * pow(d_spec, -decay) * (2.0 * half_length) * normalization;
-	half spec_attenuation = half(min(spec_intensity, 60000.0));
-
-	// Only the specular of this call is kept: the diffuse, rim and transmittance were taken above.
-	hvec3 unused_diffuse = hvec3(0.0);
-	light_compute(normal, hvec3(closest / d_spec), eye_vec, half(0.0), color, false, spec_attenuation, f0, roughness, metallic, specular_amount, albedo, alpha, screen_uv, energy_compensation,
-#ifdef LIGHT_BACKLIGHT_USED
-			backlight,
-#endif
-#ifdef LIGHT_TRANSMITTANCE_USED
-			transmittance_color,
-			transmittance_depth,
-			transmittance_boost,
-			transmittance_z,
-#endif
-#ifdef LIGHT_RIM_USED
-			half(0.0), rim_tint,
-#endif
 #ifdef LIGHT_CLEARCOAT_USED
-			clearcoat, clearcoat_roughness, vertex_normal,
+	// Clearcoat ignores the normal map, as light_compute()'s does, and has its own roughness range.
+	float cc_a = mix(0.001, 0.1, float(clearcoat_roughness));
+	vec2 cc_fresnel;
+	float cc_spec = line_light_ltc(vec3(vertex_normal), vec3(eye_vec), sqrt(min(cc_a + tube_alpha, 1.0)), seg_a, seg_b, cc_fresnel);
+	half Fr = (half(0.04) * max(half(cc_fresnel.x), half(0.0)) + half(1.0 - 0.04) * max(half(cc_fresnel.y), half(0.0))) * clearcoat;
+	cc_attenuation = half(1.0) - Fr;
+	specular_light += Fr * color * half(min(cc_spec * falloff, 60000.0)) * specular_amount;
 #endif
-#ifdef LIGHT_ANISOTROPY_USED
-			binormal, tangent, anisotropy,
-#endif
-			unused_diffuse,
-			specular_light);
+
+	specular_light += energy_compensation * fresnel_color * color * spec_attenuation * cc_attenuation * specular_amount;
 #endif
 }
