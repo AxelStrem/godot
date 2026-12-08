@@ -1001,6 +1001,12 @@ layout(set = MATERIAL_UNIFORM_SET, binding = 0, std140) uniform MaterialUniforms
 
 /* clang-format on */
 
+#if defined(DEPTH_USED) && defined(DEPTH_BEHIND_USED)
+// RD uses reverse Z, so a fragment moved away from the camera has a smaller depth.
+// Declaring that DEPTH never grows lets the GPU keep early depth testing.
+layout(depth_less) out float gl_FragDepth;
+#endif
+
 #ifdef MODE_RENDER_DEPTH
 
 #ifdef MODE_RENDER_MATERIAL
