@@ -47,6 +47,7 @@
 #include "scene/resources/environment.h"
 #include "scene/resources/image_texture.h"
 #include "scene/resources/sky.h"
+#include "servers/rendering/line_light_emission.h"
 #include "servers/rendering/rendering_server.h"
 
 #include "modules/modules_enabled.gen.h" // IWYU pragma: keep. For lightmapper_rd.
@@ -1472,7 +1473,7 @@ LightmapGI::BakeError LightmapGI::_bake_impl(Node *p_from_node, String p_image_d
 				if (l->is_line_normalizing_energy()) {
 					energy /= length;
 				}
-				lightmapper->add_line_light(light->get_name(), light->get_bake_mode() == Light3D::BAKE_STATIC, xf.origin, xf.basis.get_column(Vector3::AXIS_X).normalized(), linear_color, energy, indirect_energy, l->get_param(Light3D::PARAM_RANGE), l->get_param(Light3D::PARAM_ATTENUATION), length * 0.5, MAX(l->get_line_radius(), 0.0001f), l->get_param(Light3D::PARAM_SHADOW_BLUR));
+				lightmapper->add_line_light(light->get_name(), light->get_bake_mode() == Light3D::BAKE_STATIC, xf.origin, xf.basis.get_column(Vector3::AXIS_X).normalized(), linear_color, energy, indirect_energy, l->get_param(Light3D::PARAM_RANGE), l->get_param(Light3D::PARAM_ATTENUATION), length * 0.5, MAX(l->get_line_radius(), 0.0001f), -xf.basis.get_column(Vector3::AXIS_Z).normalized(), LineLightEmission::get_cones(l->get_line_emission_angle(), l->get_line_end_angle(), l->get_line_emission_softness()), l->get_param(Light3D::PARAM_SHADOW_BLUR));
 			}
 		}
 		for (int i = 0; i < probes_found.size(); i++) {

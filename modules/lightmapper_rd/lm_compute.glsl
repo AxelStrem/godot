@@ -515,6 +515,11 @@ void trace_direct_light(vec3 p_position, vec3 p_normal, uint p_light_index, bool
 		if (dist > light_data.range) {
 			return;
 		}
+		// The emission limits, with the facing in `area_width` and the angles in `area_height`.
+		float emission = line_light_emission(-center_across, length(center_across), x_near, dist, light_data.area_width.xyz, light_data.area_height);
+		if (emission <= 0.0) {
+			return;
+		}
 		if (!line_light_clip(p_position, p_normal, light_data.position, axis, half_length, line_x_a, line_x_b, line_h, line_to_axis)) {
 			return;
 		}
@@ -531,7 +536,7 @@ void trace_direct_light(vec3 p_position, vec3 p_normal, uint p_light_index, bool
 		shadow_dir = dot(to_light, to_light) > 1e-12 ? normalize(to_light) : p_normal;
 		// The integral falls off as an inverse square, so the decay bends it relative to that.
 		attenuation = get_omni_attenuation(dist, 1.0 / light_data.range, light_data.attenuation) * dist * dist;
-		attenuation *= max(0.0, dot(p_normal, irradiance));
+		attenuation *= max(0.0, dot(p_normal, irradiance)) * emission;
 		soft_shadowing_disk_size = light_data.size / dist;
 	} else {
 		light_pos = light_data.position;

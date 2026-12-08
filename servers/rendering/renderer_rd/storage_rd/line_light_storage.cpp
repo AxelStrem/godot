@@ -33,6 +33,8 @@
 
 #include "light_storage.h"
 
+#include "servers/rendering/line_light_emission.h"
+
 using namespace RendererRD;
 
 RID LightStorage::line_light_allocate() {
@@ -84,6 +86,47 @@ bool LightStorage::light_line_get_normalize_energy(RID p_light) const {
 	return light->line_normalize_energy;
 }
 
+// The emission angles change the light's bounds, so they bump its version as the length does.
+void LightStorage::light_line_set_emission_angle(RID p_light, float p_degrees) {
+	Light *light = light_owner.get_or_null(p_light);
+	ERR_FAIL_NULL(light);
+	light->line_emission_angle = CLAMP(p_degrees, 0.0f, 360.0f);
+	light->version++;
+	light->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_LIGHT);
+}
+
+float LightStorage::light_line_get_emission_angle(RID p_light) const {
+	const Light *light = light_owner.get_or_null(p_light);
+	ERR_FAIL_NULL_V(light, 360.0);
+	return light->line_emission_angle;
+}
+
+void LightStorage::light_line_set_end_angle(RID p_light, float p_degrees) {
+	Light *light = light_owner.get_or_null(p_light);
+	ERR_FAIL_NULL(light);
+	light->line_end_angle = CLAMP(p_degrees, 0.0f, 90.0f);
+	light->version++;
+	light->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_LIGHT);
+}
+
+float LightStorage::light_line_get_end_angle(RID p_light) const {
+	const Light *light = light_owner.get_or_null(p_light);
+	ERR_FAIL_NULL_V(light, 90.0);
+	return light->line_end_angle;
+}
+
+void LightStorage::light_line_set_emission_softness(RID p_light, float p_degrees) {
+	Light *light = light_owner.get_or_null(p_light);
+	ERR_FAIL_NULL(light);
+	light->line_emission_softness = CLAMP(p_degrees, 0.0f, 90.0f);
+}
+
+float LightStorage::light_line_get_emission_softness(RID p_light) const {
+	const Light *light = light_owner.get_or_null(p_light);
+	ERR_FAIL_NULL_V(light, 10.0);
+	return light->line_emission_softness;
+}
+
 void LightStorage::_line_light_buffers_create(uint32_t p_light_buffer_size) {
 	line_lights = memnew_arr(LightData, max_lights);
 	line_light_buffer = RD::get_singleton()->storage_buffer_create(p_light_buffer_size);
@@ -125,6 +168,21 @@ void LightStorage::_line_light_sort_add(LightInstance *p_light_instance, Light *
 	line_light_count++;
 }
 
+AABB LightStorage::_get_line_light_aabb(const Light *p_light) const {
+	return LineLightEmission::get_local_aabb(p_light->line_length, p_light->line_radius, p_light->param[RSE::LIGHT_PARAM_RANGE], p_light->line_emission_angle, p_light->line_end_angle);
+}
+
+void LightStorage::_get_line_light_cluster_box(const Light *p_light, Transform3D &r_transform, Vector2 &r_half_size_xy, float &r_half_size_z) const {
+	// The cluster box is the light's bounds, which are not centred on it once its emission is limited.
+	// The cluster builder takes the box's centre in the transform and its half-size in the area size and
+	// the spot aperture (ClusterBuilderRD::add_light()); lights ignore scale.
+	AABB box = _get_line_light_aabb(p_light);
+	r_transform.origin += r_transform.basis.orthonormalized().xform(box.get_center());
+	Vector3 half_size = box.size * 0.5;
+	r_half_size_xy = Vector2(half_size.x, half_size.y);
+	r_half_size_z = half_size.z;
+}
+
 void LightStorage::_fill_line_light_data(LightData &r_light_data, const Light *p_light, const Transform3D &p_light_transform, const Transform3D &p_inverse_transform) {
 	// The segment lies along the light's local X axis, centred on its origin; lights ignore scale.
 	// `position` already holds the centre in view space, and the shader reads:
@@ -140,7 +198,19 @@ void LightStorage::_fill_line_light_data(LightData &r_light_data, const Light *p
 	float length = MAX(p_light->line_length, 0.0001f);
 	r_light_data.size = length * 0.5;
 	r_light_data.inv_spot_attenuation = MAX(p_light->line_radius, 0.0001f);
-	r_light_data.cos_spot_angle = 0.0;
+
+	// The emission limits: the wedge faces local -Z, in `area_width`, and the shaders read the
+	// cosines and sines of its angles as `vec4(pad1, pad2, area_height.x, cone_angle)`, the first
+	// two in full precision as they set the wedge's edge. See line_lights_common_inc.glsl.
+	Vector3 facing = p_inverse_transform.basis.xform(p_light_transform.basis.get_column(Vector3::AXIS_Z)).normalized() * -1.0;
+	r_light_data.area_width[0] = facing.x;
+	r_light_data.area_width[1] = facing.y;
+	r_light_data.area_width[2] = facing.z;
+	Vector4 cones = LineLightEmission::get_cones(p_light->line_emission_angle, p_light->line_end_angle, p_light->line_emission_softness);
+	r_light_data.pad1 = cones.x;
+	r_light_data.pad2 = cones.y;
+	r_light_data.area_height[0] = cones.z;
+	r_light_data.cos_spot_angle = cones.w;
 
 	if (p_light->line_normalize_energy) {
 		// The colour is the intensity per metre of the segment. Spreading the light's energy over its

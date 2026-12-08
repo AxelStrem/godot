@@ -190,10 +190,11 @@ void LightmapperRD::add_area_light(const String &p_name, bool p_static, const Ve
 	light_metadata.push_back(md);
 }
 
-void LightmapperRD::add_line_light(const String &p_name, bool p_static, const Vector3 &p_position, const Vector3 &p_axis, const Color &p_color, float p_energy, float p_indirect_energy, float p_range, float p_attenuation, float p_half_length, float p_tube_radius, float p_shadow_blur) {
+void LightmapperRD::add_line_light(const String &p_name, bool p_static, const Vector3 &p_position, const Vector3 &p_axis, const Color &p_color, float p_energy, float p_indirect_energy, float p_range, float p_attenuation, float p_half_length, float p_tube_radius, const Vector3 &p_facing, const Vector4 &p_emission_cones, float p_shadow_blur) {
 	// The Light struct has no fields of its own for a segment: the shader reads the axis from
 	// `direction`, the half-length from `cos_spot_angle` and the tube's radius from `size`, which
-	// also blurs the shadow as a point light's size does.
+	// also blurs the shadow as a point light's size does. The emission limits go in `area_width`, the
+	// light's local -Z, and in `area_height`, as line_light_emission() reads them.
 	Light l;
 	l.type = LIGHT_TYPE_LINE;
 	l.position[0] = p_position.x;
@@ -213,6 +214,13 @@ void LightmapperRD::add_line_light(const String &p_name, bool p_static, const Ve
 	l.static_bake = p_static;
 	l.size = p_tube_radius;
 	l.shadow_blur = p_shadow_blur;
+	l.area_width[0] = p_facing.x;
+	l.area_width[1] = p_facing.y;
+	l.area_width[2] = p_facing.z;
+	l.area_height[0] = p_emission_cones.x;
+	l.area_height[1] = p_emission_cones.y;
+	l.area_height[2] = p_emission_cones.z;
+	l.area_height[3] = p_emission_cones.w;
 	lights.push_back(l);
 
 	LightMetadata md;

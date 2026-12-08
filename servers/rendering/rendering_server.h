@@ -346,6 +346,9 @@ public:
 	virtual void light_line_set_length(RID p_light, float p_length) = 0;
 	virtual void light_line_set_radius(RID p_light, float p_radius) = 0;
 	virtual void light_line_set_normalize_energy(RID p_light, bool p_enabled) = 0;
+	virtual void light_line_set_emission_angle(RID p_light, float p_degrees) = 0;
+	virtual void light_line_set_end_angle(RID p_light, float p_degrees) = 0;
+	virtual void light_line_set_emission_softness(RID p_light, float p_degrees) = 0;
 
 	// Shadow atlas
 

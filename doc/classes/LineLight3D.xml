@@ -7,7 +7,7 @@
 		A line light is a type of [Light3D] node that emits light from a straight segment in all directions around it. Along the segment it has extent, as an [AreaLight3D] has; across it, it is point-like, as an [OmniLight3D] is. The diffuse light is integrated exactly over the segment, and the specular highlight is a streak whose thickness is set by [member line_radius]. The light is attenuated throughout the distance. This attenuation can be configured by changing the energy, [member line_attenuation], and [member line_range].
 		The segment lies along the node's local X axis, centered on its origin, and is [member line_length] meters long. Rotate the node to orient it.
 		A line light is cheaper than an [AreaLight3D] of the same shape: in Forward+ it costs roughly one and a half omni lights.
-		[b]Note:[/b] Line lights are drawn by the Forward+ and Mobile renderers, not by Compatibility. In Mobile, each mesh receives at most 8 line lights, and they are not drawn when vertex shading is enabled. They cannot cast shadows and do not support projector textures.
+		[b]Note:[/b] Line lights are drawn by the Forward+ and Mobile renderers, not by Compatibility. In Mobile, each mesh receives at most 8 line lights, and they are not drawn when vertex shading is enabled. They cannot cast shadows and do not support projector textures. To keep a line light from lighting the wall it is mounted on, or the surfaces along it, limit its emission with [member line_emission_angle] and [member line_end_angle].
 	</description>
 	<tutorials>
 	</tutorials>
@@ -17,6 +17,17 @@
 			Controls the distance attenuation function for this line light, the distance being measured from the nearest point of the segment.
 			A value of [code]0.0[/code] will maintain a constant brightness through most of the range, but will smoothly attenuate the light at the edge of the range. Use a value of [code]2.0[/code] for physically accurate lights as it results in the proper inverse square attenuation.
 			[b]Note:[/b] Using negative values or values higher than [code]10.0[/code] may lead to unexpected results.
+		</member>
+		<member name="line_emission_angle" type="float" setter="set_line_emission_angle" getter="get_line_emission_angle" default="360.0">
+			The angle around the segment's axis into which the light emits, in degrees, centered on the node's local -Z axis as an [AreaLight3D] faces. At [code]360.0[/code] (the default), the light emits all the way around its axis. At [code]180.0[/code], it emits only into the half-space in front of it, so a light mounted on a wall does not light behind the wall's plane. The edge fades over [member line_emission_softness].
+			Limiting the angle also shrinks the region the light is culled to, so meshes and pixels outside it do not pay for it.
+		</member>
+		<member name="line_emission_softness" type="float" setter="set_line_emission_softness" getter="get_line_emission_softness" default="10.0">
+			How gradually the light fades at the edges set by [member line_emission_angle] and [member line_end_angle], in degrees. The fade lies inside the edge: at [code]0.0[/code], the edge is hard.
+			This property has no effect when [member line_emission_angle] is [code]360.0[/code] and [member line_end_angle] is [code]90.0[/code].
+		</member>
+		<member name="line_end_angle" type="float" setter="set_line_end_angle" getter="get_line_end_angle" default="90.0">
+			Beyond the segment's ends, the light leaving at more than this angle from the plane perpendicular to the axis is cut, in degrees. At [code]90.0[/code] (the default), there is no limit. At [code]0.0[/code], only the slab between the planes through the segment's ends is lit, as by a strip light set in a recess. The edge fades over [member line_emission_softness].
 		</member>
 		<member name="line_length" type="float" setter="set_line_length" getter="get_line_length" default="1.0">
 			The length of the segment in meters, along the node's local X axis. At [code]0.0[/code], the light behaves as an [OmniLight3D].

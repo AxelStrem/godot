@@ -611,10 +611,8 @@ AABB LightStorage::light_get_aabb(RID p_light) const {
 			return AABB(-Vector3(width, height, 0), Vector3(width * 2, height * 2, -len));
 		};
 		case RSE::LIGHT_LINE: {
-			// A capsule of the range around the segment, which lies along local X.
-			float r = light->param[RSE::LIGHT_PARAM_RANGE] + light->line_radius;
-			float half_x = light->line_length / 2.0 + r;
-			return AABB(-Vector3(half_x, r, r), Vector3(half_x, r, r) * 2);
+			// The range around the segment, which lies along local X, cut down to where it emits.
+			return _get_line_light_aabb(light);
 		};
 		case RSE::LIGHT_DIRECTIONAL: {
 			return AABB();
@@ -1225,9 +1223,10 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 			light_data.spread_attenuation = 1.0f / light->area_spread_attenuation;
 			light_data.spread_bleed = light->area_spread_bleed;
 		}
+		Transform3D cluster_transform = light_transform;
 		if (type == RSE::LIGHT_LINE) {
 			_fill_line_light_data(light_data, light, light_transform, inverse_transform);
-			area_size = Vector2(light->line_length, light->line_radius); // Sizes its cluster box.
+			_get_line_light_cluster_box(light, cluster_transform, area_size, spot_angle);
 		}
 		light_data.mask = light->cull_mask;
 
@@ -1368,7 +1367,7 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 		light_instance->cull_mask = light->cull_mask;
 
 		// hook for subclass to do further processing.
-		RendererSceneRenderRD::get_singleton()->setup_added_light(type, light_transform, radius, spot_angle, area_size, light->area_billboard);
+		RendererSceneRenderRD::get_singleton()->setup_added_light(type, cluster_transform, radius, spot_angle, area_size, light->area_billboard);
 
 		r_positional_light_count++;
 	}

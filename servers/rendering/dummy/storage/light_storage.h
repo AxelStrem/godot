@@ -121,6 +121,12 @@ public:
 	virtual float light_line_get_radius(RID p_light) const override { return 0.0; }
 	virtual void light_line_set_normalize_energy(RID p_light, bool p_enabled) override {}
 	virtual bool light_line_get_normalize_energy(RID p_light) const override { return true; }
+	virtual void light_line_set_emission_angle(RID p_light, float p_degrees) override {}
+	virtual float light_line_get_emission_angle(RID p_light) const override { return 360.0; }
+	virtual void light_line_set_end_angle(RID p_light, float p_degrees) override {}
+	virtual float light_line_get_end_angle(RID p_light) const override { return 90.0; }
+	virtual void light_line_set_emission_softness(RID p_light, float p_degrees) override {}
+	virtual float light_line_get_emission_softness(RID p_light) const override { return 10.0; }
 
 	virtual bool light_has_shadow(RID p_light) const override { return false; }
 	virtual bool light_has_projector(RID p_light) const override { return false; }

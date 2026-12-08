@@ -2556,6 +2556,9 @@ void RenderingServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("light_line_set_length", "light", "length"), &RenderingServer::light_line_set_length);
 	ClassDB::bind_method(D_METHOD("light_line_set_radius", "light", "radius"), &RenderingServer::light_line_set_radius);
 	ClassDB::bind_method(D_METHOD("light_line_set_normalize_energy", "light", "enable"), &RenderingServer::light_line_set_normalize_energy);
+	ClassDB::bind_method(D_METHOD("light_line_set_emission_angle", "light", "degrees"), &RenderingServer::light_line_set_emission_angle);
+	ClassDB::bind_method(D_METHOD("light_line_set_end_angle", "light", "degrees"), &RenderingServer::light_line_set_end_angle);
+	ClassDB::bind_method(D_METHOD("light_line_set_emission_softness", "light", "degrees"), &RenderingServer::light_line_set_emission_softness);
 
 	ClassDB::bind_method(D_METHOD("light_projectors_set_filter", "filter"), &RenderingServer::light_projectors_set_filter);
 	ClassDB::bind_method(D_METHOD("lightmaps_set_bicubic_filter", "enable"), &RenderingServer::lightmaps_set_bicubic_filter);

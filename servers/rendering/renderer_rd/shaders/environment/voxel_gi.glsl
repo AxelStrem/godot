@@ -219,6 +219,8 @@ bool compute_light_vector(uint light, vec3 pos, out float attenuation, out vec3 
 		// taken from the nearest point of the segment.
 		vec3 to_closest;
 		attenuation = line_light_point_attenuation((lights.data[light].position - pos) * params.cell_size, lights.data[light].area_width.xyz * params.cell_size, lights.data[light].area_width.w, 1.0 / (lights.data[light].radius * params.cell_size), lights.data[light].attenuation, to_closest);
+		// direction and area_height hold the emission limits.
+		attenuation *= line_light_point_emission(lights.data[light].position - pos, lights.data[light].area_width.xyz, lights.data[light].direction, lights.data[light].area_height);
 		if (attenuation <= 0.0) {
 			return false;
 		}

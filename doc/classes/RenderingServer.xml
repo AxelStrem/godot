@@ -2161,6 +2161,30 @@
 				If [code]true[/code], this light will not be used for anything except sky shaders. Use this for lights that impact your sky shader that you may want to hide from affecting the rest of the scene. For example, you may want to enable this when the sun in your sky shader falls below the horizon.
 			</description>
 		</method>
+		<method name="light_line_set_emission_angle">
+			<return type="void" />
+			<param index="0" name="light" type="RID" />
+			<param index="1" name="degrees" type="float" />
+			<description>
+				Sets the angle around the line light's axis into which it emits, in degrees, centered on its local -Z axis. Equivalent to [member LineLight3D.line_emission_angle].
+			</description>
+		</method>
+		<method name="light_line_set_emission_softness">
+			<return type="void" />
+			<param index="0" name="light" type="RID" />
+			<param index="1" name="degrees" type="float" />
+			<description>
+				Sets how gradually the line light fades at the edges of its emission, in degrees. Equivalent to [member LineLight3D.line_emission_softness].
+			</description>
+		</method>
+		<method name="light_line_set_end_angle">
+			<return type="void" />
+			<param index="0" name="light" type="RID" />
+			<param index="1" name="degrees" type="float" />
+			<description>
+				Sets the largest angle from the plane perpendicular to the line light's axis at which it emits beyond its ends, in degrees. Equivalent to [member LineLight3D.line_end_angle].
+			</description>
+		</method>
 		<method name="light_line_set_length">
 			<return type="void" />
 			<param index="0" name="light" type="RID" />

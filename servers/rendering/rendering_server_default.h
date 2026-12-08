@@ -519,6 +519,9 @@ public:
 	FUNC2(light_line_set_length, RID, float)
 	FUNC2(light_line_set_radius, RID, float)
 	FUNC2(light_line_set_normalize_energy, RID, bool)
+	FUNC2(light_line_set_emission_angle, RID, float)
+	FUNC2(light_line_set_end_angle, RID, float)
+	FUNC2(light_line_set_emission_softness, RID, float)
 
 	/* PROBE API */
 
