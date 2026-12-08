@@ -99,8 +99,8 @@ AABB LineLight3D::get_aabb() const {
 }
 
 void LineLight3D::_validate_property(PropertyInfo &p_property) const {
-	// No shadows and no projector in this version; the size is the line's own.
-	if (p_property.name.begins_with("shadow_") || p_property.name == "distance_fade_shadow" || p_property.name == "light_size" || p_property.name == "light_projector") {
+	// No projector in this version, and the size is the line's own: the shadow has no PCSS.
+	if (p_property.name == "light_size" || p_property.name == "light_projector") {
 		p_property.usage = PROPERTY_USAGE_NONE;
 	}
 }

@@ -34,6 +34,7 @@
 #include "light_storage.h"
 
 #include "servers/rendering/line_light_emission.h"
+#include "servers/rendering/renderer_rd/renderer_scene_render_rd.h"
 
 using namespace RendererRD;
 
@@ -219,4 +220,22 @@ void LightStorage::_fill_line_light_data(LightData &r_light_data, const Light *p
 		r_light_data.color[1] /= length;
 		r_light_data.color[2] /= length;
 	}
+}
+
+void LightStorage::_fill_line_light_shadow_data(LightData &r_light_data, const Light *p_light, const Transform3D &p_light_transform, const Transform3D &p_inverse_transform, const Rect2 &p_atlas_rect, const Vector2i &p_omni_offset) {
+	// An omni light's dual paraboloid, rendered from the segment's centre (line_lights_inc.glsl).
+	Transform3D proj = (p_inverse_transform * p_light_transform).inverse();
+	RendererRD::MaterialStorage::store_transform(proj, r_light_data.shadow_matrix);
+
+	// No PCSS: `size` holds half the segment's length, not a light size. Blur is PCF, as for an omni
+	// light without a size.
+	r_light_data.soft_shadow_size = 0.0;
+	r_light_data.soft_shadow_scale *= RendererSceneRenderRD::get_singleton()->shadows_quality_radius_get();
+
+	// `direction` holds the axis, so the offset to the +Z half goes in `area_height`, past the emission
+	// limit `_fill_line_light_data()` keeps in its x. With only the -Z half drawn it is zero, and the
+	// shader mirrors into that half as an area light's does.
+	const bool back_half = LineLightEmission::shadow_needs_back_half(p_light->line_emission_angle);
+	r_light_data.area_height[1] = back_half ? p_omni_offset.x * float(p_atlas_rect.size.width) : 0.0;
+	r_light_data.area_height[2] = back_half ? p_omni_offset.y * float(p_atlas_rect.size.height) : 0.0;
 }

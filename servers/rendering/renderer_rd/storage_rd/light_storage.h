@@ -220,6 +220,7 @@ private:
 	void _line_light_buffers_free();
 	void _line_light_sort_add(LightInstance *p_light_instance, Light *p_light, const Transform3D &p_camera_transform);
 	void _fill_line_light_data(LightData &r_light_data, const Light *p_light, const Transform3D &p_light_transform, const Transform3D &p_inverse_transform);
+	void _fill_line_light_shadow_data(LightData &r_light_data, const Light *p_light, const Transform3D &p_light_transform, const Transform3D &p_inverse_transform, const Rect2 &p_atlas_rect, const Vector2i &p_omni_offset);
 	AABB _get_line_light_aabb(const Light *p_light) const;
 	void _get_line_light_cluster_box(const Light *p_light, Transform3D &r_transform, Vector2 &r_half_size_xy, float &r_half_size_z) const;
 

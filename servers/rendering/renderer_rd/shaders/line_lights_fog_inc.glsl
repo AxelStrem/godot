@@ -8,6 +8,31 @@ layout(set = 0, binding = 22, std430) restrict readonly buffer LineLights {
 }
 line_lights;
 
+// The shadow, looked up as the omni lights' in volumetric_fog_process.glsl. It is an omni light's dual
+// paraboloid from the segment's centre, the offset to its +Z half in `area_height.yz` (zero when only the
+// -Z half is drawn) and its depth normalised to the range plus half the length; see line_lights_inc.glsl.
+float fog_line_light_shadow(uint p_index, vec3 p_view_pos) {
+	if (line_lights.data[p_index].shadow_opacity <= 0.001) {
+		return 1.0;
+	}
+
+	vec4 uv_rect = line_lights.data[p_index].atlas_rect;
+	vec3 local_vert = (line_lights.data[p_index].shadow_matrix * vec4(p_view_pos, 1.0)).xyz;
+	float shadow_len = length(local_vert);
+	vec3 shadow_sample = safe_normalize(local_vert);
+	if (shadow_sample.z >= 0.0) {
+		uv_rect.xy += vec2(line_lights.data[p_index].area_height.yz);
+	}
+
+	float inv_center_range = 1.0 / (1.0 / line_lights.data[p_index].inv_radius + line_lights.data[p_index].size);
+	shadow_sample.z = 1.0 + abs(shadow_sample.z);
+	vec3 pos = vec3(shadow_sample.xy / shadow_sample.z, 1.0 - (shadow_len - line_lights.data[p_index].shadow_bias) * inv_center_range);
+	pos.xy = uv_rect.xy + (pos.xy * 0.5 + 0.5) * uv_rect.zw;
+
+	float depth = texture(sampler2D(shadow_atlas, linear_sampler), pos.xy).r;
+	return mix(1.0 - line_lights.data[p_index].shadow_opacity, 1.0, exp(min(0.0, (pos.z - depth)) / inv_center_range * INV_FOG_FADE));
+}
+
 vec3 fog_line_lights(uint p_cluster_offset, uint p_cluster_z, vec3 p_view_pos) {
 	vec3 total = vec3(0.0);
 
@@ -44,7 +69,7 @@ vec3 fog_line_lights(uint p_cluster_offset, uint p_cluster_z, vec3 p_view_pos) {
 			}
 
 			// The colour is the intensity per metre, and the attenuation an average over the length.
-			// Line lights cast no shadows, so there is no shadow lookup here.
+			attenuation *= fog_line_light_shadow(light_index, p_view_pos);
 			total += line_lights.data[light_index].color * (2.0 * line_lights.data[light_index].size) * attenuation * henyey_greenstein(dot(safe_normalize(to_closest), safe_normalize(p_view_pos)), params.phase_g) * line_lights.data[light_index].volumetric_fog_energy;
 		}
 	}
