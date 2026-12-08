@@ -32,6 +32,7 @@
 
 #include "core/object/class_db.h"
 #include "core/os/os.h"
+#include "servers/rendering/line_light_emission.h"
 #include "servers/rendering/rendering_server.h"
 
 void LineLight3D::set_line_length(float p_length) {
@@ -63,11 +64,38 @@ bool LineLight3D::is_line_normalizing_energy() const {
 	return line_normalize_energy;
 }
 
+void LineLight3D::set_line_emission_angle(float p_degrees) {
+	line_emission_angle = CLAMP(p_degrees, 0.0f, 360.0f);
+	RS::get_singleton()->light_line_set_emission_angle(light, line_emission_angle);
+	update_gizmos();
+}
+
+float LineLight3D::get_line_emission_angle() const {
+	return line_emission_angle;
+}
+
+void LineLight3D::set_line_end_angle(float p_degrees) {
+	line_end_angle = CLAMP(p_degrees, 0.0f, 90.0f);
+	RS::get_singleton()->light_line_set_end_angle(light, line_end_angle);
+	update_gizmos();
+}
+
+float LineLight3D::get_line_end_angle() const {
+	return line_end_angle;
+}
+
+void LineLight3D::set_line_emission_softness(float p_degrees) {
+	line_emission_softness = CLAMP(p_degrees, 0.0f, 90.0f);
+	RS::get_singleton()->light_line_set_emission_softness(light, line_emission_softness);
+}
+
+float LineLight3D::get_line_emission_softness() const {
+	return line_emission_softness;
+}
+
 AABB LineLight3D::get_aabb() const {
-	// A capsule of the range around the segment.
-	real_t r = get_param(PARAM_RANGE) + line_radius;
-	real_t half_x = line_length * 0.5 + r;
-	return AABB(-Vector3(half_x, r, r), Vector3(half_x, r, r) * 2);
+	// The range around the segment, cut down to where it emits, as the renderer culls it.
+	return LineLightEmission::get_local_aabb(line_length, line_radius, get_param(PARAM_RANGE), line_emission_angle, line_end_angle);
 }
 
 void LineLight3D::_validate_property(PropertyInfo &p_property) const {
@@ -98,12 +126,24 @@ void LineLight3D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_line_normalize_energy", "enable"), &LineLight3D::set_line_normalize_energy);
 	ClassDB::bind_method(D_METHOD("is_line_normalizing_energy"), &LineLight3D::is_line_normalizing_energy);
 
+	ClassDB::bind_method(D_METHOD("set_line_emission_angle", "degrees"), &LineLight3D::set_line_emission_angle);
+	ClassDB::bind_method(D_METHOD("get_line_emission_angle"), &LineLight3D::get_line_emission_angle);
+
+	ClassDB::bind_method(D_METHOD("set_line_end_angle", "degrees"), &LineLight3D::set_line_end_angle);
+	ClassDB::bind_method(D_METHOD("get_line_end_angle"), &LineLight3D::get_line_end_angle);
+
+	ClassDB::bind_method(D_METHOD("set_line_emission_softness", "degrees"), &LineLight3D::set_line_emission_softness);
+	ClassDB::bind_method(D_METHOD("get_line_emission_softness"), &LineLight3D::get_line_emission_softness);
+
 	ADD_GROUP("Line", "line_");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "line_length", PROPERTY_HINT_RANGE, "0,100,0.001,or_greater,suffix:m"), "set_line_length", "get_line_length");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "line_radius", PROPERTY_HINT_RANGE, "0,1,0.001,or_greater,suffix:m"), "set_line_radius", "get_line_radius");
 	ADD_PROPERTYI(PropertyInfo(Variant::FLOAT, "line_range", PROPERTY_HINT_RANGE, "0,4096,0.001,or_greater,exp,suffix:m"), "set_param", "get_param", PARAM_RANGE);
 	ADD_PROPERTYI(PropertyInfo(Variant::FLOAT, "line_attenuation", PROPERTY_HINT_RANGE, "-10,10,0.001,or_greater,or_less"), "set_param", "get_param", PARAM_ATTENUATION);
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "line_normalize_energy"), "set_line_normalize_energy", "is_line_normalizing_energy");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "line_emission_angle", PROPERTY_HINT_RANGE, "0,360,0.1,degrees"), "set_line_emission_angle", "get_line_emission_angle");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "line_end_angle", PROPERTY_HINT_RANGE, "0,90,0.1,degrees"), "set_line_end_angle", "get_line_end_angle");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "line_emission_softness", PROPERTY_HINT_RANGE, "0,90,0.1,degrees"), "set_line_emission_softness", "get_line_emission_softness");
 }
 
 LineLight3D::LineLight3D() :
@@ -111,4 +151,7 @@ LineLight3D::LineLight3D() :
 	set_line_length(1.0);
 	set_line_radius(0.05);
 	set_line_normalize_energy(true);
+	set_line_emission_angle(360.0);
+	set_line_end_angle(90.0);
+	set_line_emission_softness(10.0);
 }

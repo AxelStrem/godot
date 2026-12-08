@@ -32,6 +32,7 @@
 
 #include "core/config/project_settings.h"
 #include "core/math/geometry_3d.h"
+#include "servers/rendering/line_light_emission.h"
 #include "servers/rendering/renderer_rd/environment/fog.h"
 #include "servers/rendering/renderer_rd/renderer_scene_render_rd.h"
 #include "servers/rendering/renderer_rd/storage_rd/material_storage.h"
@@ -407,7 +408,9 @@ void GI::sdfgi_reset() {
 // the energy is the whole line's: as given when the light normalizes it, and its intensity per metre
 // times the length when it does not, as the forward renderer reads it. Physical units convert it from
 // power to intensity as for an omni light.
-static void _gi_fill_line_light(RID p_light, const Vector3 &p_axis, float *r_area_width, float &r_energy) {
+// The emission limits go in `direction`, `p_facing` being the light's local -Z in the same space, and in
+// `area_height` as line_light_emission() reads them; see servers/rendering/line_light_emission.h.
+static void _gi_fill_line_light(RID p_light, const Vector3 &p_axis, const Vector3 &p_facing, float *r_area_width, float *r_direction, float *r_area_height, float &r_energy) {
 	// A zero length would leave nothing to integrate over; a tiny one is a point light.
 	float length = MAX(RSG::light_storage->light_line_get_length(p_light), 0.0001f);
 	Vector3 half_axis = p_axis * (length * 0.5f);
@@ -415,6 +418,15 @@ static void _gi_fill_line_light(RID p_light, const Vector3 &p_axis, float *r_are
 	r_area_width[1] = half_axis.y;
 	r_area_width[2] = half_axis.z;
 	r_area_width[3] = MAX(RSG::light_storage->light_line_get_radius(p_light), 0.0001f);
+	Vector3 facing = p_facing.normalized();
+	r_direction[0] = facing.x;
+	r_direction[1] = facing.y;
+	r_direction[2] = facing.z;
+	Vector4 cones = LineLightEmission::get_cones(RSG::light_storage->light_line_get_emission_angle(p_light), RSG::light_storage->light_line_get_end_angle(p_light), RSG::light_storage->light_line_get_emission_softness(p_light));
+	r_area_height[0] = cones.x;
+	r_area_height[1] = cones.y;
+	r_area_height[2] = cones.z;
+	r_area_height[3] = cones.w;
 	if (!RSG::light_storage->light_line_get_normalize_energy(p_light)) {
 		r_energy *= length;
 	}
@@ -2071,7 +2083,10 @@ void GI::SDFGI::pre_process_gi(const Transform3D &p_transform, RenderDataRD *p_r
 			if (lights[idx].type == RSE::LIGHT_LINE) {
 				Vector3 axis = light_transform.basis.get_column(0).normalized();
 				axis.y *= y_mult;
-				_gi_fill_line_light(light, axis, lights[idx].area_width, lights[idx].energy);
+				// Positions have Y scaled by y_mult, so the wedge's facing, a plane's normal at 180 degrees, takes the inverse.
+				Vector3 facing = -light_transform.basis.get_column(Vector3::AXIS_Z).normalized();
+				facing.y /= y_mult;
+				_gi_fill_line_light(light, axis, facing, lights[idx].area_width, lights[idx].direction, lights[idx].area_height, lights[idx].energy);
 			}
 
 			idx++;
@@ -2567,7 +2582,10 @@ void GI::SDFGI::render_static_lights(RenderDataRD *p_render_data, Ref<RenderScen
 				if (lights[idx].type == RSE::LIGHT_LINE) {
 					Vector3 axis = light_transform.basis.get_column(0).normalized();
 					axis.y *= y_mult;
-					_gi_fill_line_light(light, axis, lights[idx].area_width, lights[idx].energy);
+					// Positions have Y scaled by y_mult, so the wedge's facing, a plane's normal at 180 degrees, takes the inverse.
+					Vector3 facing = -light_transform.basis.get_column(Vector3::AXIS_Z).normalized();
+					facing.y /= y_mult;
+					_gi_fill_line_light(light, axis, facing, lights[idx].area_width, lights[idx].direction, lights[idx].area_height, lights[idx].energy);
 				}
 
 				idx++;
@@ -3092,7 +3110,7 @@ void GI::VoxelGIInstance::update(bool p_update_light_instances, const Vector<RID
 				}
 				if (l.type == RSE::LIGHT_LINE) {
 					Vector3 axis = to_probe_xform.basis.xform(xform.basis.get_column(0).normalized());
-					_gi_fill_line_light(light, axis, l.area_width, l.energy);
+					_gi_fill_line_light(light, axis, dir, l.area_width, l.direction, l.area_height, l.energy);
 				}
 			}
 

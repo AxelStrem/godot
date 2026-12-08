@@ -366,9 +366,11 @@ void main() {
 				compute_area_light(i, position, attenuation, direction, light_distance, texture_color);
 			} break;
 			case LIGHT_TYPE_LINE: {
-				// area_width holds the half-axis, and its w the tube's radius.
+				// area_width holds the half-axis, and its w the tube's radius; direction and area_height
+				// the emission limits.
 				vec3 to_closest;
 				attenuation = line_light_point_attenuation(lights.data[i].position - position, lights.data[i].area_width.xyz, lights.data[i].area_width.w, 1.0 / lights.data[i].radius, lights.data[i].attenuation, to_closest);
+				attenuation *= line_light_point_emission(lights.data[i].position - position, lights.data[i].area_width.xyz, lights.data[i].direction, lights.data[i].area_height);
 				light_distance = max(length(to_closest), 0.0001);
 				direction = to_closest / light_distance;
 			} break;

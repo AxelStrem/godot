@@ -11,6 +11,11 @@
 // Specular is a point light at the representative point (Karis 2013, "Real Shading in Unreal
 // Engine 4"): the point of the segment nearest the reflection ray, moved towards the ray by the
 // tube's radius, with the energy normalised for the segment's length and the tube's radius.
+//
+// The emission limits (line_light_emission()) scale both, and are tested first, so that a pixel outside
+// the light's wedge or beyond its end angle costs little more than the range test.
+
+#include "line_lights_common_inc.glsl"
 
 void light_process_line(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, hvec3 f0, half roughness, half metallic, hvec3 albedo, inout half alpha, vec2 screen_uv, hvec3 energy_compensation,
 #ifdef LIGHT_BACKLIGHT_USED
@@ -53,6 +58,13 @@ void light_process_line(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, hvec
 	window *= window;
 	window = max(1.0 - window, 0.0);
 	window *= window;
+	if (window <= 0.0) {
+		return;
+	}
+
+	// The emission limits: `area_width` holds the wedge's middle, and the cosines and sines of its
+	// angles are spread over the fields left free (LightStorage::_fill_line_light_data()).
+	window *= line_light_emission(-to_axis, h, x_near, d_near, vec3(line_lights.data[idx].area_width), vec4(line_lights.data[idx].pad[0], line_lights.data[idx].pad[1], line_lights.data[idx].area_height.x, line_lights.data[idx].cone_angle));
 	if (window <= 0.0) {
 		return;
 	}

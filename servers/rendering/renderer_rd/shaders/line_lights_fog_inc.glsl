@@ -38,6 +38,7 @@ vec3 fog_line_lights(uint p_cluster_offset, uint p_cluster_z, vec3 p_view_pos) {
 			// radius is in `cone_attenuation`, as line_lights_inc.glsl reads it.
 			vec3 to_closest;
 			float attenuation = line_light_point_attenuation(line_lights.data[light_index].position - p_view_pos, line_lights.data[light_index].direction * line_lights.data[light_index].size, line_lights.data[light_index].cone_attenuation, line_lights.data[light_index].inv_radius, line_lights.data[light_index].attenuation, to_closest);
+			attenuation *= line_light_point_emission(line_lights.data[light_index].position - p_view_pos, line_lights.data[light_index].direction * line_lights.data[light_index].size, vec3(line_lights.data[light_index].area_width), vec4(line_lights.data[light_index].pad[0], line_lights.data[light_index].pad[1], line_lights.data[light_index].area_height.x, line_lights.data[light_index].cone_angle));
 			if (attenuation <= 0.0) {
 				continue;
 			}

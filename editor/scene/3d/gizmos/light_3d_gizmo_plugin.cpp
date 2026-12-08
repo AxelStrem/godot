@@ -505,6 +505,21 @@ void Light3DGizmoPlugin::redraw(EditorNode3DGizmo *p_gizmo) {
 					}
 				}
 			}
+
+			// The edges of the emission wedge, around -Z: out to the range at each end, and along the segment.
+			const float emission_angle = ll->get_line_emission_angle();
+			if (emission_angle < 360.0) {
+				const float half_angle = Math::deg_to_rad(emission_angle * 0.5f);
+				for (int edge_side = -1; edge_side <= 1; edge_side += 2) {
+					const Vector3 edge = Vector3(0, edge_side * Math::sin(half_angle), -Math::cos(half_angle)) * r;
+					for (int side = -1; side <= 1; side += 2) {
+						points.push_back(Vector3(side * h, 0, 0));
+						points.push_back(Vector3(side * h, 0, 0) + edge);
+					}
+					points.push_back(Vector3(-h, 0, 0) + edge);
+					points.push_back(Vector3(h, 0, 0) + edge);
+				}
+			}
 			p_gizmo->add_lines(points, get_material("lines_secondary", p_gizmo), false, color);
 
 			Vector<Vector3> handles = {

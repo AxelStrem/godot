@@ -1,3 +1,6 @@
+#ifndef LINE_LIGHTS_COMMON_INC
+#define LINE_LIGHTS_COMMON_INC
+
 // Line lights seen from a point rather than a surface: volumetric fog, SDFGI and VoxelGI.
 //
 // These paths have no BRDF to integrate, so the light reaching the point is the segment's intensity
@@ -48,3 +51,38 @@ float line_light_point_attenuation(vec3 p_to_center, vec3 p_half_axis, float p_t
 
 	return average * window * pow(max(d_near, 0.0001), 2.0 - p_decay);
 }
+
+// The emission limits (servers/rendering/line_light_emission.h): the share of the light that leaves the
+// segment towards a point. `p_from_axis` runs across the axis from it to the point, and `p_h` is its
+// length; `p_x_near` is how far along the axis the point lies beyond the nearer end, 0 along the
+// segment's span, and `p_d_near` the point's distance from the nearest point of the segment. `p_facing`
+// is the middle of the wedge, the light's local -Z. `p_cones` holds the cosines of the wedge's outer and
+// inner half-angles, then the sines of the inner and outer end angles; values outside [-1, 1] mean no
+// limit. Every point of the segment sees the point at the same angle around the axis, so the wedge test
+// is exact, not an approximation.
+float line_light_emission(vec3 p_from_axis, float p_h, float p_x_near, float p_d_near, vec3 p_facing, vec4 p_cones) {
+	float emission = 1.0;
+	if (p_cones.x > -1.5 && p_h > 1e-6) {
+		emission = smoothstep(p_cones.x, p_cones.y, dot(p_from_axis, p_facing) / p_h);
+	}
+	if (p_cones.w < 1.5) {
+		emission *= 1.0 - smoothstep(p_cones.z, p_cones.w, abs(p_x_near) / max(p_d_near, 1e-6));
+	}
+	return emission;
+}
+
+// The same for callers that hold the segment as its centre and half-axis, as line_light_point_attenuation() does.
+float line_light_point_emission(vec3 p_to_center, vec3 p_half_axis, vec3 p_facing, vec4 p_cones) {
+	if (p_cones.x < -1.5 && p_cones.w > 1.5) {
+		return 1.0;
+	}
+	float half_length = length(p_half_axis);
+	vec3 axis = half_length > 0.0 ? p_half_axis / half_length : vec3(1.0, 0.0, 0.0);
+	float x_center = dot(p_to_center, axis);
+	vec3 from_axis = axis * x_center - p_to_center;
+	float h = length(from_axis);
+	float x_near = clamp(0.0, x_center - half_length, x_center + half_length);
+	return line_light_emission(from_axis, h, x_near, sqrt(h * h + x_near * x_near), p_facing, p_cones);
+}
+
+#endif // LINE_LIGHTS_COMMON_INC

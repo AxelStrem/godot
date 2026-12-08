@@ -84,6 +84,9 @@ private:
 		float line_length = 1.0;
 		float line_radius = 0.05;
 		bool line_normalize_energy = true;
+		float line_emission_angle = 360.0;
+		float line_end_angle = 90.0;
+		float line_emission_softness = 10.0;
 		uint64_t version = 0;
 
 		Dependency dependency;
@@ -205,6 +208,8 @@ private:
 	void _line_light_buffers_free();
 	void _line_light_sort_add(LightInstance *p_light_instance, Light *p_light, const Transform3D &p_camera_transform);
 	void _fill_line_light_data(LightData &r_light_data, const Light *p_light, const Transform3D &p_light_transform, const Transform3D &p_inverse_transform);
+	AABB _get_line_light_aabb(const Light *p_light) const;
+	void _get_line_light_cluster_box(const Light *p_light, Transform3D &r_transform, Vector2 &r_half_size_xy, float &r_half_size_z) const;
 
 	/* DIRECTIONAL LIGHT DATA */
 
@@ -552,6 +557,12 @@ public:
 	virtual float light_line_get_radius(RID p_light) const override;
 	virtual void light_line_set_normalize_energy(RID p_light, bool p_enabled) override;
 	virtual bool light_line_get_normalize_energy(RID p_light) const override;
+	virtual void light_line_set_emission_angle(RID p_light, float p_degrees) override;
+	virtual float light_line_get_emission_angle(RID p_light) const override;
+	virtual void light_line_set_end_angle(RID p_light, float p_degrees) override;
+	virtual float light_line_get_end_angle(RID p_light) const override;
+	virtual void light_line_set_emission_softness(RID p_light, float p_degrees) override;
+	virtual float light_line_get_emission_softness(RID p_light) const override;
 
 	virtual RSE::LightType light_get_type(RID p_light) const override {
 		const Light *light = light_owner.get_or_null(p_light);

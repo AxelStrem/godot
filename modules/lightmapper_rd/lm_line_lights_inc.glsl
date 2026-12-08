@@ -53,3 +53,19 @@ vec3 line_light_sample(vec3 p_position, vec3 p_axis, float p_x_a, float p_x_b, f
 	float angle = mix(atan(p_x_a, h_eff), atan(p_x_b, h_eff), p_t);
 	return p_position + p_to_axis + p_axis * (h_eff * tan(angle));
 }
+
+// The emission limits, as servers/rendering/renderer_rd/shaders/line_lights_common_inc.glsl applies them,
+// so that a baked line light is cut where the real-time one is. `p_from_axis` runs across the axis from it
+// to the point, `p_x_near` is how far along the axis the point lies beyond the nearer end and `p_d_near`
+// its distance from the segment. `p_cones` holds the cosines of the wedge's outer and inner half-angles,
+// then the sines of the inner and outer end angles; values outside [-1, 1] mean no limit.
+float line_light_emission(vec3 p_from_axis, float p_h, float p_x_near, float p_d_near, vec3 p_facing, vec4 p_cones) {
+	float emission = 1.0;
+	if (p_cones.x > -1.5 && p_h > 1e-6) {
+		emission = smoothstep(p_cones.x, p_cones.y, dot(p_from_axis, p_facing) / p_h);
+	}
+	if (p_cones.w < 1.5) {
+		emission *= 1.0 - smoothstep(p_cones.z, p_cones.w, abs(p_x_near) / max(p_d_near, 1e-6));
+	}
+	return emission;
+}

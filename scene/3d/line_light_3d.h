@@ -40,6 +40,9 @@ class LineLight3D : public Light3D {
 	float line_length = 1.0;
 	float line_radius = 0.05;
 	bool line_normalize_energy = true;
+	float line_emission_angle = 360.0;
+	float line_end_angle = 90.0;
+	float line_emission_softness = 10.0;
 
 protected:
 	static void _bind_methods();
@@ -54,6 +57,15 @@ public:
 
 	void set_line_normalize_energy(bool p_enable);
 	bool is_line_normalizing_energy() const;
+
+	void set_line_emission_angle(float p_degrees);
+	float get_line_emission_angle() const;
+
+	void set_line_end_angle(float p_degrees);
+	float get_line_end_angle() const;
+
+	void set_line_emission_softness(float p_degrees);
+	float get_line_emission_softness() const;
 
 	virtual AABB get_aabb() const override;
 	PackedStringArray get_configuration_warnings() const override;

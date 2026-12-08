@@ -338,8 +338,9 @@ public:
 
 			cluster_count_by_type[ELEMENT_TYPE_SPOT_LIGHT]++;
 		} else if (p_type == LIGHT_TYPE_LINE) {
-			// A box around the segment, which lies along local X: p_area_size is its length and tube radius.
-			Vector3 scale = Vector3(p_area_size.x / 2.0 + p_area_size.y + radius, p_area_size.y + radius, p_area_size.y + radius);
+			// The light's bounds, centred on the transform's origin: p_area_size holds their half-size
+			// along local X and Y, and p_spot_aperture along Z (LightStorage::_get_line_light_cluster_box()).
+			Vector3 scale = Vector3(p_area_size.x, p_area_size.y, p_spot_aperture);
 			_add_line_light_box(e, xform, scale);
 		} else { /* LIGHT_TYPE_AREA */
 			Vector3 scale = Vector3(p_area_size.x / 2.0 + radius, p_area_size.y / 2.0 + radius, radius / 2.0);
