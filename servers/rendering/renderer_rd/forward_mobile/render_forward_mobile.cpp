@@ -1518,11 +1518,17 @@ void RenderForwardMobile::_render_shadow_pass(RID p_light, RID p_shadow_atlas, i
 
 		zfar = light_storage->light_get_param(base, RSE::LIGHT_PARAM_RANGE);
 
-		if (light_storage->light_get_type(base) == RSE::LIGHT_OMNI) {
+		// A line light's shadow is an omni light's dual paraboloid, drawn from the segment's centre.
+		const bool is_line = light_storage->light_get_type(base) == RSE::LIGHT_LINE;
+		if (is_line) {
+			zfar += light_storage->light_line_get_length(base) * 0.5;
+		}
+
+		if (light_storage->light_get_type(base) == RSE::LIGHT_OMNI || is_line) {
 			bool wrap = (shadow + 1) % subdivision == 0;
 			dual_paraboloid_offset = wrap ? Vector2i(1 - subdivision, 1) : Vector2i(1, 0);
 
-			if (light_storage->light_omni_get_shadow_mode(base) == RSE::LIGHT_OMNI_SHADOW_CUBE) {
+			if (!is_line && light_storage->light_omni_get_shadow_mode(base) == RSE::LIGHT_OMNI_SHADOW_CUBE) {
 				render_texture = light_storage->get_cubemap(shadow_size / 2);
 				render_fb = light_storage->get_cubemap_fb(shadow_size / 2, p_pass);
 

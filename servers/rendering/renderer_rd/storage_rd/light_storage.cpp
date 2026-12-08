@@ -257,7 +257,7 @@ void LightStorage::light_set_param(RID p_light, RSE::LightParam p_param, float p
 void LightStorage::light_set_shadow(RID p_light, bool p_enabled) {
 	Light *light = light_owner.get_or_null(p_light);
 	ERR_FAIL_NULL(light);
-	light->shadow = p_enabled && light->type != RSE::LIGHT_LINE; // Line lights cast no shadows.
+	light->shadow = p_enabled;
 
 	light->version++;
 	light->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_LIGHT);
@@ -1228,6 +1228,8 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 
 				light_data.direction[0] = omni_offset.x * float(rect.size.width);
 				light_data.direction[1] = omni_offset.y * float(rect.size.height);
+			} else if (type == RSE::LIGHT_LINE) {
+				_fill_line_light_shadow_data(light_data, light, light_transform, inverse_transform, rect, omni_offset);
 			} else if (type == RSE::LIGHT_AREA) {
 				Transform3D proj = (inverse_transform * light_transform).inverse();
 
@@ -2692,7 +2694,8 @@ bool LightStorage::shadow_atlas_update_light(RID p_atlas, RID p_light_instance, 
 		old_subdivision = shadow_atlas->quadrants[old_quadrant].subdivision;
 	}
 
-	bool is_omni = li->light_type == RSE::LIGHT_OMNI;
+	// A line light takes an omni light's pair of slots, as its shadow is a dual paraboloid too.
+	bool is_omni = li->light_type == RSE::LIGHT_OMNI || li->light_type == RSE::LIGHT_LINE;
 	bool found_shadow = false;
 	int new_quadrant = -1;
 	int new_shadow = -1;

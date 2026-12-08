@@ -288,10 +288,10 @@ const vec3 halton_map[TEMPORAL_FRAMES] = vec3[](
 		vec3(0.9375, 0.25925926, 0.12),
 		vec3(0.03125, 0.59259259, 0.32));
 
-#include "../line_lights_fog_inc.glsl"
-
 // Higher values will make light in volumetric fog fade out sooner when it's occluded by shadow.
 const float INV_FOG_FADE = 10.0;
+
+#include "../line_lights_fog_inc.glsl"
 
 void main() {
 	vec3 fog_cell_size = 1.0 / vec3(params.fog_volume_size);

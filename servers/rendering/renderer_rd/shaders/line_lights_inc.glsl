@@ -17,6 +17,45 @@
 
 #include "line_lights_common_inc.glsl"
 
+#ifndef SHADOWS_DISABLED
+// The shadow is an omni light's dual paraboloid, rendered from the segment's centre: hard and slightly
+// wrong near the ends of a long light, as an area light's is near its edges, but enough to stop light
+// passing through walls. The offset to the +Z paraboloid is in `area_height.yz`, as `direction` holds
+// the axis; it is zero when the emission wedge leaves nothing on the +Z side and only the -Z half was
+// drawn, and the lookup then mirrors into it as an area light's does. Depth is normalised to the range
+// from the centre, the range plus half the length (LightStorage::_fill_line_light_shadow_data()).
+half line_light_shadow(uint idx, vec3 vertex, hvec3 normal) {
+	if (line_lights.data[idx].shadow_opacity <= 0.001) {
+		return half(1.0);
+	}
+
+	vec2 texel_size = scene_data_block.data.shadow_atlas_pixel_size;
+	vec4 uv_rect = line_lights.data[idx].atlas_rect;
+	uv_rect.xy += texel_size;
+	uv_rect.zw -= texel_size * 2.0;
+	vec2 flip_offset = vec2(line_lights.data[idx].area_height.yz);
+
+	vec3 local_vert = (line_lights.data[idx].shadow_matrix * vec4(vertex, 1.0)).xyz;
+	float shadow_len = length(local_vert);
+	vec3 shadow_dir = normalize(local_vert);
+
+	vec3 local_normal = normalize(mat3(line_lights.data[idx].shadow_matrix) * vec3(normal));
+	vec3 normal_bias = local_normal * line_lights.data[idx].shadow_normal_bias * (1.0 - abs(dot(local_normal, shadow_dir)));
+
+	vec3 shadow_sample = normalize(shadow_dir + normal_bias);
+	if (shadow_sample.z >= 0.0) {
+		uv_rect.xy += flip_offset;
+		flip_offset *= -1.0;
+	}
+
+	shadow_sample.z = 1.0 + abs(shadow_sample.z);
+	vec2 pos = shadow_sample.xy / shadow_sample.z;
+	float inv_center_range = 1.0 / (1.0 / line_lights.data[idx].inv_radius + line_lights.data[idx].size);
+	float depth = 1.0 - (shadow_len - line_lights.data[idx].shadow_bias) * inv_center_range;
+	return mix(half(1.0), sample_omni_pcf_shadow(shadow_atlas, line_lights.data[idx].soft_shadow_scale / shadow_sample.z, pos, uv_rect, flip_offset, depth, scene_data_block.data.taa_frame_count), half(line_lights.data[idx].shadow_opacity));
+}
+#endif
+
 void light_process_line(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, hvec3 f0, half roughness, half metallic, hvec3 albedo, inout half alpha, vec2 screen_uv, hvec3 energy_compensation,
 #ifdef LIGHT_BACKLIGHT_USED
 		hvec3 backlight,
@@ -68,6 +107,13 @@ void light_process_line(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, hvec
 	if (window <= 0.0) {
 		return;
 	}
+
+#ifndef SHADOWS_DISABLED
+	window *= float(line_light_shadow(idx, vertex, normal));
+	if (window <= 0.0) {
+		return;
+	}
+#endif
 
 	vec3 n = vec3(normal);
 

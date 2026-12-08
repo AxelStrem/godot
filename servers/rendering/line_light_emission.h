@@ -75,4 +75,11 @@ inline AABB get_local_aabb(float p_length, float p_radius, float p_range, float 
 	return AABB(from, to - from);
 }
 
+// A line light's shadow is a dual paraboloid from the segment's centre, its first half facing -Z. A
+// wedge of 180 degrees or less is bounded by the plane through the axis and local X and Y, so it lights
+// nothing on the +Z side, and the second half need not be drawn (the soft edge lies inside the angle).
+inline bool shadow_needs_back_half(float p_emission_angle) {
+	return p_emission_angle > 180.0f;
+}
+
 } // namespace LineLightEmission
