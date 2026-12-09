@@ -93,6 +93,15 @@ float LineLight3D::get_line_emission_softness() const {
 	return line_emission_softness;
 }
 
+void LineLight3D::set_shadow_mode(ShadowMode p_mode) {
+	shadow_mode = p_mode;
+	RS::get_singleton()->light_omni_set_shadow_mode(light, RSE::LightOmniShadowMode(p_mode));
+}
+
+LineLight3D::ShadowMode LineLight3D::get_shadow_mode() const {
+	return shadow_mode;
+}
+
 AABB LineLight3D::get_aabb() const {
 	// The range around the segment, cut down to where it emits, as the renderer culls it.
 	return LineLightEmission::get_local_aabb(line_length, line_radius, get_param(PARAM_RANGE), line_emission_angle, line_end_angle);
@@ -135,6 +144,9 @@ void LineLight3D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_line_emission_softness", "degrees"), &LineLight3D::set_line_emission_softness);
 	ClassDB::bind_method(D_METHOD("get_line_emission_softness"), &LineLight3D::get_line_emission_softness);
 
+	ClassDB::bind_method(D_METHOD("set_shadow_mode", "mode"), &LineLight3D::set_shadow_mode);
+	ClassDB::bind_method(D_METHOD("get_shadow_mode"), &LineLight3D::get_shadow_mode);
+
 	ADD_GROUP("Line", "line_");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "line_length", PROPERTY_HINT_RANGE, "0,100,0.001,or_greater,suffix:m"), "set_line_length", "get_line_length");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "line_radius", PROPERTY_HINT_RANGE, "0,1,0.001,or_greater,suffix:m"), "set_line_radius", "get_line_radius");
@@ -144,6 +156,10 @@ void LineLight3D::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "line_emission_angle", PROPERTY_HINT_RANGE, "0,360,0.1,degrees"), "set_line_emission_angle", "get_line_emission_angle");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "line_end_angle", PROPERTY_HINT_RANGE, "0,90,0.1,degrees"), "set_line_end_angle", "get_line_end_angle");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "line_emission_softness", PROPERTY_HINT_RANGE, "0,90,0.1,degrees"), "set_line_emission_softness", "get_line_emission_softness");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "line_shadow_mode", PROPERTY_HINT_ENUM, "Dual Paraboloid,Cube"), "set_shadow_mode", "get_shadow_mode");
+
+	BIND_ENUM_CONSTANT(SHADOW_DUAL_PARABOLOID);
+	BIND_ENUM_CONSTANT(SHADOW_CUBE);
 }
 
 LineLight3D::LineLight3D() :
@@ -154,4 +170,5 @@ LineLight3D::LineLight3D() :
 	set_line_emission_angle(360.0);
 	set_line_end_angle(90.0);
 	set_line_emission_softness(10.0);
+	set_shadow_mode(SHADOW_DUAL_PARABOLOID);
 }

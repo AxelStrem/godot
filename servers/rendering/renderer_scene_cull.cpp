@@ -2392,12 +2392,12 @@ bool RendererSceneCull::_light_instance_update_shadow(Instance *p_instance, cons
 	switch (RSG::light_storage->light_get_type(p_instance->base)) {
 		case RSE::LIGHT_DIRECTIONAL: {
 		} break;
-		case RSE::LIGHT_LINE: // A dual paraboloid from the segment's centre, as an omni light's.
+		case RSE::LIGHT_LINE: // An omni light's shadow, in either mode, from the segment's centre.
 		case RSE::LIGHT_OMNI: {
 			RSE::LightOmniShadowMode shadow_mode = RSG::light_storage->light_omni_get_shadow_mode(p_instance->base);
 			const int paraboloid_count = _line_light_shadow_paraboloid_count(p_instance->base);
 
-			if (shadow_mode == RSE::LIGHT_OMNI_SHADOW_DUAL_PARABOLOID || RSG::light_storage->light_get_type(p_instance->base) == RSE::LIGHT_LINE || !RSG::light_storage->light_instances_can_render_shadow_cube()) {
+			if (shadow_mode == RSE::LIGHT_OMNI_SHADOW_DUAL_PARABOLOID || !RSG::light_storage->light_instances_can_render_shadow_cube()) {
 				if (max_shadows_used + paraboloid_count > MAX_UPDATE_SHADOWS) {
 					return true;
 				}
@@ -2467,16 +2467,22 @@ bool RendererSceneCull::_light_instance_update_shadow(Instance *p_instance, cons
 				}
 			} else { //shadow cube
 
-				if (max_shadows_used + 6 > MAX_UPDATE_SHADOWS) {
+				// A line light whose emission wedge leaves +Z unlit skips the +Z face: it feeds only the +Z paraboloid
+				// half, which the shader does not read then, and the last face still finalizes the cube.
+				const bool skip_back_face = paraboloid_count == 1;
+				if (max_shadows_used + (skip_back_face ? 5 : 6) > MAX_UPDATE_SHADOWS) {
 					return true;
 				}
 
-				real_t radius = RSG::light_storage->light_get_param(p_instance->base, RSE::LIGHT_PARAM_RANGE);
+				real_t radius = RSG::light_storage->light_get_param(p_instance->base, RSE::LIGHT_PARAM_RANGE) + _line_light_shadow_extent(p_instance->base);
 				real_t z_near = MIN(0.025f, radius);
 				Projection cm;
 				cm.set_perspective(90, 1, z_near, radius);
 
 				for (int i = 0; i < 6; i++) {
+					if (skip_back_face && i == 4) {
+						continue;
+					}
 					RENDER_TIMESTAMP("Cull OmniLight3D Shadow Cube, Side " + itos(i));
 					//using this one ensures that raster deferred will have it
 
