@@ -7,7 +7,7 @@
 		A line light is a type of [Light3D] node that emits light from a straight segment in all directions around it. Along the segment it has extent, as an [AreaLight3D] has; across it, it is point-like, as an [OmniLight3D] is. The diffuse light is integrated exactly over the segment, and the specular highlight is a streak whose thickness is set by [member line_radius]. The light is attenuated throughout the distance. This attenuation can be configured by changing the energy, [member line_attenuation], and [member line_range].
 		The segment lies along the node's local X axis, centered on its origin, and is [member line_length] meters long. Rotate the node to orient it.
 		A line light is cheaper than an [AreaLight3D] of the same shape: in Forward+ it costs roughly one and a half omni lights.
-		With [member Light3D.shadow_enabled], a line light casts the shadow an [OmniLight3D] would from the segment's center, as an [AreaLight3D] casts one from its center. It is enough to stop light passing through walls and corners, but it is hard, and slightly wrong near the ends of a long segment. Shadows are off by default and cost a shadow map in the shadow atlas: with a [member line_emission_angle] of [code]180.0[/code] or less, one half of an omni light's dual paraboloid is drawn, otherwise both. [member Light3D.light_size] has no effect, so the shadow is softened only by [member Light3D.shadow_blur].
+		With [member Light3D.shadow_enabled], a line light casts the shadow an [OmniLight3D] would from the segment's center, as an [AreaLight3D] casts one from its center. It is enough to stop light passing through walls and corners, but it is hard, and slightly wrong near the ends of a long segment. Shadows are off by default and cost a shadow map in the shadow atlas: with a [member line_emission_angle] of [code]180.0[/code] or less, one half of an omni light's dual paraboloid is drawn, otherwise both. If occluders with few polygons leak light, use [member line_shadow_mode]. [member Light3D.light_size] has no effect, so the shadow is softened only by [member Light3D.shadow_blur].
 		[b]Note:[/b] Line lights are drawn by the Forward+ and Mobile renderers, not by Compatibility. In Mobile, each mesh receives at most 8 line lights, and they are not drawn when vertex shading is enabled. They do not support projector textures. To keep a line light from lighting the wall it is mounted on, or the surfaces along it, limit its emission with [member line_emission_angle] and [member line_end_angle].
 	</description>
 	<tutorials>
@@ -42,5 +42,16 @@
 		<member name="line_range" type="float" setter="set_param" getter="get_param" default="5.0">
 			The range of the light in meters. This determines the maximum distance from any point of the segment at which the light still reaches.
 		</member>
+		<member name="line_shadow_mode" type="int" setter="set_shadow_mode" getter="get_shadow_mode" enum="LineLight3D.ShadowMode" default="0">
+			How the shadow is drawn from the segment's center, as for an [OmniLight3D]. See [enum ShadowMode].
+		</member>
 	</members>
+	<constants>
+		<constant name="SHADOW_DUAL_PARABOLOID" value="0" enum="ShadowMode">
+			Shadows are drawn into a dual paraboloid, in one pass if [member line_emission_angle] is [code]180.0[/code] or less, and otherwise two. This is the fastest option, but the paraboloid bends straight edges while the GPU still draws each triangle with straight ones. Large occluders with few polygons can then let light through where they meet another surface. Walls lying along the light's axis are the worst case: they may cast no shadow at all unless they are subdivided.
+		</constant>
+		<constant name="SHADOW_CUBE" value="1" enum="ShadowMode">
+			Shadows are drawn into a cubemap, then copied into the same shadow map as [constant SHADOW_DUAL_PARABOLOID]. This takes six passes, or five if [member line_emission_angle] is [code]180.0[/code] or less. It is slower, but it is correct for occluders of any polygon count.
+		</constant>
+	</constants>
 </class>

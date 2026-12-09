@@ -37,12 +37,21 @@
 class LineLight3D : public Light3D {
 	GDCLASS(LineLight3D, Light3D);
 
+public:
+	// The same choice as an omni light's, and the same values: the server takes it as an omni light's mode.
+	enum ShadowMode {
+		SHADOW_DUAL_PARABOLOID,
+		SHADOW_CUBE,
+	};
+
+private:
 	float line_length = 1.0;
 	float line_radius = 0.05;
 	bool line_normalize_energy = true;
 	float line_emission_angle = 360.0;
 	float line_end_angle = 90.0;
 	float line_emission_softness = 10.0;
+	ShadowMode shadow_mode = SHADOW_DUAL_PARABOLOID;
 
 protected:
 	static void _bind_methods();
@@ -67,8 +76,13 @@ public:
 	void set_line_emission_softness(float p_degrees);
 	float get_line_emission_softness() const;
 
+	void set_shadow_mode(ShadowMode p_mode);
+	ShadowMode get_shadow_mode() const;
+
 	virtual AABB get_aabb() const override;
 	PackedStringArray get_configuration_warnings() const override;
 
 	LineLight3D();
 };
+
+VARIANT_ENUM_CAST(LineLight3D::ShadowMode);
