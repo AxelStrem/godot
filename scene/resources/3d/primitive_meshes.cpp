@@ -3982,7 +3982,8 @@ bool TextMesh::is_uppercase() const {
 
 
 void Curve3DMesh::_update_lightmap_size() {
-	if (get_add_uv2() && curve.is_valid() && (curve->get_point_count() > 1)) {
+	// A bent mesh keeps its source's UV2, so there is no size to hint.
+	if (get_add_uv2() && profile != PROFILE_MESH && curve.is_valid() && (curve->get_point_count() > 1)) {
 		// size must have changed, update lightmap size hint
 		Size2i _lightmap_size_hint;
 		float padding = get_uv2_padding();
@@ -4036,19 +4037,29 @@ void Curve3DMesh::_create_mesh_array(Array &p_arr) const {
 		
 		_generate_curve_points(center_points, total_length);
 		
-		LocalVector<EdgePoint> edge_points;
 		int radial_segments = (profile==PROFILE_FLAT) ? 1 : segments;
-		_generate_edge_vertices(center_points, total_length, radial_segments, _uv2_padding, edge_points);
-		
-		if (interleave_vertices && (profile != PROFILE_TUBE)) {
-			_interleave_edge_vertices(edge_points, center_points, radial_segments);
+		const bool interleave = interleave_vertices && (profile != PROFILE_TUBE);
+
+		if (profile == PROFILE_MESH) {
+			_generate_mesh_profile(center_points, total_length, points, normals, tangents, uvs, uv2s, indices);
+		} else if (width == 0.0 && !interleave) {
+			// Ribbons widened later by a shader. Nothing can be filtered at zero width, so the
+			// vertices and triangles are written directly.
+			_generate_zero_width(center_points, total_length, radial_segments, _uv2_padding, points, normals, tangents, uvs, uv2s, indices);
+		} else {
+			LocalVector<EdgePoint> edge_points;
+			_generate_edge_vertices(center_points, total_length, radial_segments, _uv2_padding, edge_points);
+
+			if (interleave) {
+				_interleave_edge_vertices(edge_points, center_points, radial_segments);
+			}
+
+			if (filter_overlaps) {
+				_filter_overlapping_vertices(edge_points, center_points, radial_segments);
+			}
+
+			_generate_triangles(edge_points, radial_segments, points, normals, tangents, uvs, uv2s, indices);
 		}
-		
-		if (filter_overlaps) {
-			_filter_overlapping_vertices(edge_points, center_points, radial_segments);
-		}
-		
-		_generate_triangles(edge_points, radial_segments, points, normals, tangents, uvs, uv2s, indices);
 	}
 
 	if (indices.is_empty()) {
@@ -4079,6 +4090,31 @@ void Curve3DMesh::_create_mesh_array(Array &p_arr) const {
 }
 
 
+// Mirrors Curve3D::_bake_segment3d(), walking the subdivision in order so the points come out sorted.
+void Curve3DMesh::_tessellate_segment(LocalVector<CenterPoint> &r_points, const Vector3 &p_a, const Vector3 &p_control_a, const Vector3 &p_control_b, const Vector3 &p_b,
+		float p_tilt_a, float p_tilt_b, real_t p_begin, real_t p_end, int p_depth, int p_max_depth, real_t p_cos_tolerance) {
+	const real_t mp = p_begin + (p_end - p_begin) * 0.5;
+	const Vector3 beg = p_a.bezier_interpolate(p_control_a, p_control_b, p_b, p_begin);
+	const Vector3 mid = p_a.bezier_interpolate(p_control_a, p_control_b, p_b, mp);
+	const Vector3 end = p_a.bezier_interpolate(p_control_a, p_control_b, p_b, p_end);
+
+	const Vector3 na = (mid - beg).normalized();
+	const Vector3 nb = (end - mid).normalized();
+
+	if (p_depth < p_max_depth) {
+		_tessellate_segment(r_points, p_a, p_control_a, p_control_b, p_b, p_tilt_a, p_tilt_b, p_begin, mp, p_depth + 1, p_max_depth, p_cos_tolerance);
+	}
+	if (na.dot(nb) < p_cos_tolerance) {
+		CenterPoint point;
+		point.position = mid;
+		point.tilt = Math::lerp(p_tilt_a, p_tilt_b, (float)mp);
+		r_points.push_back(point);
+	}
+	if (p_depth < p_max_depth) {
+		_tessellate_segment(r_points, p_a, p_control_a, p_control_b, p_b, p_tilt_a, p_tilt_b, mp, p_end, p_depth + 1, p_max_depth, p_cos_tolerance);
+	}
+}
+
 void Curve3DMesh::_generate_curve_points(LocalVector<CenterPoint> &center_points, float &total_length) const {	
 	int point_count = 0;
 	switch(tesselation_mode)
@@ -4097,17 +4133,35 @@ void Curve3DMesh::_generate_curve_points(LocalVector<CenterPoint> &center_points
 			}
 		} break;
 		case TESSELATION_ADAPTIVE: {
-			PackedVector3Array pts = curve->tessellate(5, tesselation_tolerance);
-			point_count = pts.size();
-			if(curve->is_closed()) {
-				point_count--;
+			// The same points as Curve3D::tessellate(5, tesselation_tolerance), but each point's tilt is
+			// interpolated from its segment parameter, as Curve3D bakes tilts. Looking it up by closest
+			// offset instead forced a full bake of the curve and a linear search of it for every point.
+			const int control_count = curve->get_point_count();
+			const bool closed = curve->is_closed();
+			const int num_intervals = closed ? control_count : control_count - 1;
+			const real_t cos_tolerance = Math::cos(Math::deg_to_rad((real_t)tesselation_tolerance));
+			center_points.reserve(control_count * 8);
+
+			CenterPoint first;
+			first.position = curve->get_point_position(0);
+			first.tilt = curve->get_point_tilt(0);
+			center_points.push_back(first);
+			for (int i = 0; i < num_intervals; i++) {
+				const int next = (i + 1) % control_count;
+				const Vector3 a = curve->get_point_position(i);
+				const Vector3 b = curve->get_point_position(next);
+				const float tilt_a = curve->get_point_tilt(i);
+				const float tilt_b = curve->get_point_tilt(next);
+				_tessellate_segment(center_points, a, a + curve->get_point_out(i), b + curve->get_point_in(next), b, tilt_a, tilt_b, 0.0, 1.0, 0, 5, cos_tolerance);
+				// A closed curve ends where it began: its first point is not repeated.
+				if (next != 0) {
+					CenterPoint end;
+					end.position = b;
+					end.tilt = tilt_b;
+					center_points.push_back(end);
+				}
 			}
-			center_points.resize(point_count);
-			for(int i=0;i<point_count;i++) {
-				float offset = curve->get_closest_offset(pts[i]);
-				center_points[i].position = pts[i];
-				center_points[i].tilt = curve->sample_baked_tilt(offset);
-			}
+			point_count = center_points.size();
 		} break;
 		case TESSELATION_DISABLED: {
 			point_count = curve->get_point_count();
@@ -4134,7 +4188,7 @@ void Curve3DMesh::_generate_curve_points(LocalVector<CenterPoint> &center_points
 	total_length = 0.0;
 	center_points[0].partial_length = total_length;
 
-	if(extend_edges && !curve->is_closed()) {
+	if(extend_edges && profile != PROFILE_MESH && !curve->is_closed()) {
 		float extra_width = width * 0.5;
 		if(width_curve.is_valid()) {
 			extra_width *= width_curve->sample(0.0);
@@ -4174,7 +4228,7 @@ void Curve3DMesh::_generate_curve_points(LocalVector<CenterPoint> &center_points
 	center_points[point_count - 1].tangent_next = next_dir;
 
 	// Extend edge points to match the width if needed.
-	if(extend_edges && !curve->is_closed()) {
+	if(extend_edges && profile != PROFILE_MESH && !curve->is_closed()) {
 		float extra_width = width * 0.5;
 		if(width_curve.is_valid()) {
 			extra_width *= width_curve->sample(1.0);
@@ -4189,6 +4243,25 @@ void Curve3DMesh::_generate_curve_points(LocalVector<CenterPoint> &center_points
 		center_points[point_count - 1].corner_point = true;
 		center_points[0].corner_point = true;
 	}
+}
+
+// The binormal of the frame at a centre point. Every profile takes its frames from here, so a bent
+// mesh turns exactly as a ribbon or a tube on the same curve does. With follow_curve, the up vector
+// is carried from point to point, so the points must be visited in order.
+Vector3 Curve3DMesh::_frame_binormal(const CenterPoint &p_point, const Vector3 &p_tangent_avg, Vector3 &r_current_up) const {
+	Vector3 binormal;
+	if (!follow_curve) {
+		Vector3 local_up = up_vector.slide(p_point.tangent_next).normalized();
+		binormal = p_tangent_avg.cross(local_up);
+	} else {
+		binormal = p_tangent_avg.cross(r_current_up);
+		r_current_up = binormal.cross(p_tangent_avg);
+	}
+	binormal.normalize();
+	if (p_point.tilt != 0.0f) {
+		binormal.rotate(p_tangent_avg, p_point.tilt);
+	}
+	return binormal;
 }
 
 void Curve3DMesh::_generate_edge_vertices(LocalVector<CenterPoint> &center_points, float total_length, 
@@ -4223,6 +4296,19 @@ void Curve3DMesh::_generate_edge_vertices(LocalVector<CenterPoint> &center_point
 	const bool zero_width = (width == 0.0);
 	const bool _add_uv2 = get_add_uv2();
 
+	edge_points.reserve(point_count * (smooth_shaded_corners ? 1 : 2) * edge_count * radial_segments);
+
+	// Every vector rotated about a tangent below is perpendicular to it, so a rotation by angle a
+	// reduces to v * cos(a) + tangent.cross(v) * sin(a), with the sines and cosines computed once.
+	LocalVector<float> segment_cos;
+	LocalVector<float> segment_sin;
+	segment_cos.resize(radial_segments);
+	segment_sin.resize(radial_segments);
+	for (int j = 0; j < radial_segments; j++) {
+		segment_cos[j] = Math::cos(j * segment_angle);
+		segment_sin[j] = Math::sin(j * segment_angle);
+	}
+
 	for (int i = 0; i < point_count; i++) {
 
 		float corner_cosine = center_points[i].tangent_prev.dot(center_points[i].tangent_next);
@@ -4243,15 +4329,7 @@ void Curve3DMesh::_generate_edge_vertices(LocalVector<CenterPoint> &center_point
 		Vector3 width_correction_dir;
 
 		if(!zero_width) {
-			if(!follow_curve) {
-				Vector3 local_up = up_vector.slide(center_points[i].tangent_next).normalized();
-				binormal = tangent_avg.cross(local_up);
-			} else {
-				binormal = tangent_avg.cross(current_up);
-				current_up = binormal.cross(tangent_avg);
-			}
-			binormal.normalize();
-			binormal.rotate(tangent_avg, center_points[i].tilt);
+			binormal = _frame_binormal(center_points[i], tangent_avg, current_up);
 			spoke = binormal * width * local_width * 0.5;
 
 			width_correction = sqrt(2.0/(1.0 + corner_cosine));
@@ -4283,14 +4361,14 @@ void Curve3DMesh::_generate_edge_vertices(LocalVector<CenterPoint> &center_point
 		}
 		point.uv.x = u;
 		point.tangent = tangent;
+		const Vector3 spoke_perpendicular = tangent_avg.cross(spoke);
 
 		for(int e = 0; e < edge_count; e++) {
 			int edge = e * 2 - 1;
 			for(int j=0; j < radial_segments; j++) {
 				if(!zero_width)
 				{
-					float angle = j * segment_angle;
-					Vector3 spoke_rotated = spoke.rotated(tangent_avg, angle);
+					Vector3 spoke_rotated = spoke * segment_cos[j] + spoke_perpendicular * segment_sin[j];
 
 					Vector3 stretched_component = spoke_rotated.dot(width_correction_dir) * width_correction_dir;
 					Vector3 fixed_component = spoke_rotated - stretched_component;
@@ -4298,9 +4376,8 @@ void Curve3DMesh::_generate_edge_vertices(LocalVector<CenterPoint> &center_point
 			
 					point.position = center_points[i].position + edge*spoke_rotated;
 
-					Vector3 normal_rotated = (profile == PROFILE_TUBE) ? -edge*normal.cross(tangent) : normal;
-					normal_rotated.rotate(tangent, angle);
-					point.normal = normal_rotated;
+					const Vector3 normal_base = (profile == PROFILE_TUBE) ? -edge*normal.cross(tangent) : normal;
+					point.normal = normal_base * segment_cos[j] + tangent.cross(normal_base) * segment_sin[j];
 				}
 				else {
 					point.position = center_points[i].position;
@@ -4343,9 +4420,8 @@ void Curve3DMesh::_generate_edge_vertices(LocalVector<CenterPoint> &center_point
 					int duplicated_index = edge_points.size() - radial_segments*edge_count;
 					point = edge_points[duplicated_index];
 					point.tangent = tangent;
-					Vector3 normal_rotated = (profile == PROFILE_TUBE) ? -edge*normal.cross(tangent) : normal;
-					normal_rotated.rotate(tangent, j * segment_angle);
-					point.normal = normal_rotated;
+					const Vector3 normal_base = (profile == PROFILE_TUBE) ? -edge*normal.cross(tangent) : normal;
+					point.normal = normal_base * segment_cos[j] + tangent.cross(normal_base) * segment_sin[j];
 					int index = edge_points.size();
 					point.prev_point = index - radial_segments;
 					edge_points[point.prev_point].next_point = index;
@@ -4499,26 +4575,50 @@ void Curve3DMesh::_generate_triangles(LocalVector<EdgePoint> &edge_points, int r
 	 Vector<int> &indices) const {
 		bool _add_uv2 = get_add_uv2();
 
-#define ADD_POINT(m_point) \
-	points.push_back((m_point).position); \
-	normals.push_back((m_point).normal); \
-	uvs.push_back((m_point).uv); \
-	if (_add_uv2) { \
-		uv2s.push_back((m_point).uv2); \
-	} \
-	tangents.push_back((m_point).tangent.x); \
-	tangents.push_back((m_point).tangent.y); \
-	tangents.push_back((m_point).tangent.z); \
-	tangents.push_back(1.0);
-
-
-		for(uint32_t k=0;k < edge_points.size(); ++k) {
-			EdgePoint* point = &edge_points[k];
-			if(!point->removed) {
-					point->source_index = points.size();
-					ADD_POINT(*point)
-				}
+		// Write the vertices that survived through raw pointers, with every array sized once.
+		int kept = 0;
+		for (uint32_t k = 0; k < edge_points.size(); ++k) {
+			if (!edge_points[k].removed) {
+				kept++;
+			}
 		}
+		points.resize(kept);
+		normals.resize(kept);
+		uvs.resize(kept);
+		tangents.resize(kept * 4);
+		if (_add_uv2) {
+			uv2s.resize(kept);
+		}
+		Vector3 *points_w = points.ptrw();
+		Vector3 *normals_w = normals.ptrw();
+		Vector2 *uvs_w = uvs.ptrw();
+		Vector2 *uv2s_w = _add_uv2 ? uv2s.ptrw() : nullptr;
+		float *tangents_w = tangents.ptrw();
+
+		int vertex = 0;
+		for (uint32_t k = 0; k < edge_points.size(); ++k) {
+			EdgePoint *point = &edge_points[k];
+			if (point->removed) {
+				continue;
+			}
+			point->source_index = vertex;
+			points_w[vertex] = point->position;
+			normals_w[vertex] = point->normal;
+			uvs_w[vertex] = point->uv;
+			if (_add_uv2) {
+				uv2s_w[vertex] = point->uv2;
+			}
+			tangents_w[vertex * 4 + 0] = point->tangent.x;
+			tangents_w[vertex * 4 + 1] = point->tangent.y;
+			tangents_w[vertex * 4 + 2] = point->tangent.z;
+			tangents_w[vertex * 4 + 3] = 1.0;
+			vertex++;
+		}
+
+		// Each edge point starts at most one triangle on a flat or cross profile, and two on a tube.
+		indices.resize(edge_points.size() * ((profile == PROFILE_TUBE) ? 6 : 3));
+		int *indices_w = indices.ptrw();
+		int index_count = 0;
 
 		if(profile != PROFILE_TUBE){
 			for(int j = 0; j < radial_segments; j++) {
@@ -4553,9 +4653,9 @@ void Curve3DMesh::_generate_triangles(LocalVector<EdgePoint> &edge_points, int r
 					}
 
 					if(!skip_face) {	
-						indices.push_back(last_edge_idx[1]->source_index);
-						indices.push_back(last_edge_idx[0]->source_index);
-						indices.push_back(point->source_index);
+						indices_w[index_count++] = last_edge_idx[1]->source_index;
+						indices_w[index_count++] = last_edge_idx[0]->source_index;
+						indices_w[index_count++] = point->source_index;
 					}
 
 					last_edge_idx[point->edge] = &edge_points[point_index];
@@ -4579,9 +4679,9 @@ void Curve3DMesh::_generate_triangles(LocalVector<EdgePoint> &edge_points, int r
 
 					if(next_point->prev_connected || top_point->next_connected)
 					{
-						indices.push_back(point->source_index);
-						indices.push_back(next_point->source_index);
-						indices.push_back(top_point->source_index);
+						indices_w[index_count++] = point->source_index;
+						indices_w[index_count++] = next_point->source_index;
+						indices_w[index_count++] = top_point->source_index;
 					}
 
 					while(bottom_point->removed) {
@@ -4590,14 +4690,431 @@ void Curve3DMesh::_generate_triangles(LocalVector<EdgePoint> &edge_points, int r
 
 					if(point->next_connected || bottom_point->prev_connected) 
 					{
-						indices.push_back(point->source_index);
-						indices.push_back(bottom_point->source_index);
-						indices.push_back(next_point->source_index);
+						indices_w[index_count++] = point->source_index;
+						indices_w[index_count++] = bottom_point->source_index;
+						indices_w[index_count++] = next_point->source_index;
 					}
 				}
 			}
 
 		}
+
+		indices.resize(index_count);
+}
+
+// The vertices and triangles _generate_edge_vertices() and _generate_triangles() make at zero width,
+// written directly. Every edge point then sits on its centre point, so the overlap filter never
+// removes one, and the linked list of edge points reduces to rings of edge_count * radial_segments
+// vertices: one ring per centre point, and a second for a corner split for flat shading.
+void Curve3DMesh::_generate_zero_width(LocalVector<CenterPoint> &center_points, float total_length, int radial_segments, float _uv2_padding,
+		Vector<Vector3> &points, Vector<Vector3> &normals, Vector<float> &tangents, Vector<Vector2> &uvs, Vector<Vector2> &uv2s, Vector<int> &indices) const {
+	const bool is_tube = (profile == PROFILE_TUBE);
+	const int edge_count = is_tube ? 1 : 2;
+	const int ring_size = edge_count * radial_segments;
+	const int point_count = center_points.size();
+	const bool _add_uv2 = get_add_uv2();
+
+	float segment_angle = Math::PI;
+	if (profile == PROFILE_CROSS) {
+		segment_angle = Math::PI / radial_segments;
+	} else if (is_tube) {
+		segment_angle = Math::PI * 2.0 / radial_segments;
+	}
+
+	const float horizontal_total = total_length + 2.0 * _uv2_padding;
+	const float length_h = total_length / horizontal_total;
+	const float padding_h = _uv2_padding / horizontal_total;
+
+	const float max_width = width * (width_curve.is_valid() ? MAX(width_curve->get_max_value(), -width_curve->get_min_value()) : 1.0);
+	const float length_v = 1.0 / radial_segments;
+	const float edge_padding = length_v * (is_tube ? 1.0 : max_width / (max_width + _uv2_padding));
+
+	// Corners first, so the arrays can be sized once.
+	const float corner_scalar_threshold = Math::cos(corner_threshold);
+	int ring_count = point_count;
+	for (int i = 0; i < point_count; i++) {
+		CenterPoint &center = center_points[i];
+		center.corner_point = center.corner_point || (center.tangent_prev.dot(center.tangent_next) < corner_scalar_threshold);
+		if (!smooth_shaded_corners && center.corner_point) {
+			ring_count++;
+		}
+	}
+
+	const int vertex_count = ring_count * ring_size;
+	points.resize(vertex_count);
+	normals.resize(vertex_count);
+	uvs.resize(vertex_count);
+	tangents.resize(vertex_count * 4);
+	if (_add_uv2) {
+		uv2s.resize(vertex_count);
+	}
+	Vector3 *points_w = points.ptrw();
+	Vector3 *normals_w = normals.ptrw();
+	Vector2 *uvs_w = uvs.ptrw();
+	Vector2 *uv2s_w = _add_uv2 ? uv2s.ptrw() : nullptr;
+	float *tangents_w = tangents.ptrw();
+
+	LocalVector<float> segment_cos;
+	LocalVector<float> segment_sin;
+	segment_cos.resize(radial_segments);
+	segment_sin.resize(radial_segments);
+	for (int j = 0; j < radial_segments; j++) {
+		segment_cos[j] = Math::cos(j * segment_angle);
+		segment_sin[j] = Math::sin(j * segment_angle);
+	}
+
+	// Whether each ring joins the ring before it and the one after it.
+	const uint8_t RING_PREV_CONNECTED = 1;
+	const uint8_t RING_NEXT_CONNECTED = 2;
+	LocalVector<uint8_t> ring_flags;
+	ring_flags.resize(ring_count);
+	for (int r = 0; r < ring_count; r++) {
+		ring_flags[r] = RING_PREV_CONNECTED | RING_NEXT_CONNECTED;
+	}
+
+	// With no width there is no binormal; the normal is taken against a fixed axis, as at zero width before.
+	const Vector3 binormal = Vector3(0.0, 0.0, 1.0);
+	int ring = 0;
+	for (int i = 0; i < point_count; i++) {
+		const CenterPoint &center = center_points[i];
+		float u = center.partial_length / total_length;
+
+		float v_offset = 0.5;
+		if (scale_UV_by_width && width_curve.is_valid()) {
+			v_offset *= width_curve->sample(u);
+		}
+
+		const bool split = !smooth_shaded_corners && center.corner_point;
+		const Vector3 tangent = split ? center.tangent_prev : (center.tangent_next + center.tangent_prev).normalized();
+		const Vector3 normal = -tangent.cross(binormal).normalized();
+
+		const float uv2_x = padding_h + u * length_h;
+		if (scale_UV_by_length) {
+			u *= total_length;
+		}
+
+		const int ring_start = ring * ring_size;
+		for (int e = 0; e < edge_count; e++) {
+			const int edge = e * 2 - 1;
+			for (int j = 0; j < radial_segments; j++) {
+				const int v = ring_start + e * radial_segments + j;
+				points_w[v] = center.position;
+				normals_w[v] = normal;
+				float uv_y;
+				if (profile == PROFILE_CROSS && tile_segment_UV) {
+					uv_y = (e + j) * length_v;
+				} else if (is_tube) {
+					uv_y = (float)j / radial_segments;
+				} else {
+					uv_y = 0.5 + edge * v_offset;
+				}
+				uvs_w[v] = Vector2(u, uv_y);
+				if (_add_uv2) {
+					uv2s_w[v] = Vector2(uv2_x, e * edge_padding + j * length_v);
+				}
+				tangents_w[v * 4 + 0] = tangent.x;
+				tangents_w[v * 4 + 1] = tangent.y;
+				tangents_w[v * 4 + 2] = tangent.z;
+				tangents_w[v * 4 + 3] = 1.0;
+			}
+		}
+		ring++;
+
+		if (split) {
+			// The same positions and UVs again, shaded along the outgoing tangent. As in the general
+			// path, these normals are rotated per segment while the first ring's are not.
+			const Vector3 split_tangent = center.tangent_next;
+			const Vector3 split_normal = -split_tangent.cross(binormal).normalized();
+			const int split_start = ring * ring_size;
+			for (int e = 0; e < edge_count; e++) {
+				const int edge = e * 2 - 1;
+				for (int j = 0; j < radial_segments; j++) {
+					const int source = ring_start + e * radial_segments + j;
+					const int v = split_start + e * radial_segments + j;
+					points_w[v] = points_w[source];
+					uvs_w[v] = uvs_w[source];
+					if (_add_uv2) {
+						uv2s_w[v] = uv2s_w[source];
+					}
+					const Vector3 normal_base = is_tube ? -edge * split_normal.cross(split_tangent) : split_normal;
+					normals_w[v] = normal_base * segment_cos[j] + split_tangent.cross(normal_base) * segment_sin[j];
+					tangents_w[v * 4 + 0] = split_tangent.x;
+					tangents_w[v * 4 + 1] = split_tangent.y;
+					tangents_w[v * 4 + 2] = split_tangent.z;
+					tangents_w[v * 4 + 3] = 1.0;
+				}
+			}
+			ring_flags[ring - 1] &= (uint8_t)~RING_NEXT_CONNECTED;
+			ring_flags[ring] &= (uint8_t)~RING_PREV_CONNECTED;
+			ring++;
+		}
+	}
+
+	if (!curve->is_closed()) {
+		ring_flags[0] &= (uint8_t)~RING_PREV_CONNECTED;
+		ring_flags[ring_count - 1] &= (uint8_t)~RING_NEXT_CONNECTED;
+	}
+
+	indices.resize(vertex_count * (is_tube ? 6 : 3));
+	int *indices_w = indices.ptrw();
+	int index_count = 0;
+
+	if (!is_tube) {
+		// Each segment j is a strip zigzagging between its two edges: position k along it is ring k / 2,
+		// edge k % 2. It is walked once around from its third vertex, as _generate_triangles() does, each
+		// vertex closing a triangle with the last vertex seen on either edge.
+		const int strip_length = ring_count * 2;
+		for (int j = 0; j < radial_segments; j++) {
+			int last[2] = { 0, 1 };
+			int k = 1;
+			do {
+				k = (k + 1) % strip_length;
+				const int edge = k % 2;
+				const uint8_t flags_k = ring_flags[k / 2];
+				const uint8_t flags_0 = ring_flags[last[0] / 2];
+				const uint8_t flags_1 = ring_flags[last[1] / 2];
+				const uint8_t flags_other = edge ? flags_0 : flags_1;
+				const bool skip_face = (!(flags_0 & RING_NEXT_CONNECTED) && !(flags_1 & RING_NEXT_CONNECTED)) ||
+						(!(flags_k & RING_PREV_CONNECTED) && !(flags_other & RING_PREV_CONNECTED));
+				if (!skip_face) {
+					indices_w[index_count++] = (last[1] / 2) * ring_size + radial_segments + j;
+					indices_w[index_count++] = (last[0] / 2) * ring_size + j;
+					indices_w[index_count++] = (k / 2) * ring_size + edge * radial_segments + j;
+				}
+				last[edge] = k;
+			} while (k != 1);
+		}
+	} else {
+		for (int r = 0; r < ring_count; r++) {
+			const int next_ring = (r + 1) % ring_count;
+			// Both of a quad's triangles are kept unless the rings on either side of it are split.
+			if (!(ring_flags[next_ring] & RING_PREV_CONNECTED) && !(ring_flags[r] & RING_NEXT_CONNECTED)) {
+				continue;
+			}
+			for (int j = 0; j < radial_segments; j++) {
+				const int point = r * ring_size + j;
+				const int next = next_ring * ring_size + j;
+				const int top = r * ring_size + (j + 1) % radial_segments;
+				const int bottom = next_ring * ring_size + (j + radial_segments - 1) % radial_segments;
+				indices_w[index_count++] = point;
+				indices_w[index_count++] = next;
+				indices_w[index_count++] = top;
+				indices_w[index_count++] = point;
+				indices_w[index_count++] = bottom;
+				indices_w[index_count++] = next;
+			}
+		}
+	}
+
+	indices.resize(index_count);
+}
+
+// Repeats the source mesh along the curve and bends it there. A source vertex's coordinate along the
+// chosen axis becomes an arc length on the curve, and its other two coordinates are laid along the
+// frame found there. The copies are stretched to fill the curve exactly, so the max end of one copy
+// and the min end of the next map to the same arc length, and meet wherever the source mesh tiles.
+void Curve3DMesh::_generate_mesh_profile(const LocalVector<CenterPoint> &p_center_points, float p_total_length, Vector<Vector3> &r_points,
+		Vector<Vector3> &r_normals, Vector<float> &r_tangents, Vector<Vector2> &r_uvs, Vector<Vector2> &r_uv2s, Vector<int> &r_indices) const {
+	// More copies than this are almost certainly a tile length set by mistake.
+	constexpr int MAX_COPIES = 1024;
+
+	if (profile_mesh.is_null() || profile_mesh->get_surface_count() == 0 || p_total_length <= 0.0f) {
+		return;
+	}
+	ERR_FAIL_COND_MSG(profile_mesh->surface_get_primitive_type(0) != Mesh::PRIMITIVE_TRIANGLES, "Curve3DMesh: surface 0 of the profile mesh must be made of triangles.");
+
+	const Array arrays = profile_mesh->surface_get_arrays(0);
+	ERR_FAIL_COND(arrays.size() != Mesh::ARRAY_MAX);
+	const Vector<Vector3> src_points = arrays[Mesh::ARRAY_VERTEX];
+	const Vector<Vector3> src_normals = arrays[Mesh::ARRAY_NORMAL];
+	const Vector<float> src_tangents = arrays[Mesh::ARRAY_TANGENT];
+	const Vector<Vector2> src_uvs = arrays[Mesh::ARRAY_TEX_UV];
+	const Vector<Vector2> src_uv2s = arrays[Mesh::ARRAY_TEX_UV2];
+	Vector<int> src_indices = arrays[Mesh::ARRAY_INDEX];
+
+	const int vertex_count = src_points.size();
+	if (src_indices.is_empty()) {
+		// A surface without indices is a plain list of triangles.
+		src_indices.resize(vertex_count - vertex_count % 3);
+		int *w = src_indices.ptrw();
+		for (int i = 0; i < src_indices.size(); i++) {
+			w[i] = i;
+		}
+	}
+	const int index_count = src_indices.size();
+	if (index_count < 3) {
+		return;
+	}
+
+	const bool has_normals = src_normals.size() == vertex_count;
+	const bool has_tangents = src_tangents.size() == vertex_count * 4;
+	const bool has_uvs = src_uvs.size() == vertex_count;
+	const bool has_uv2s = src_uv2s.size() == vertex_count;
+	const bool _add_uv2 = get_add_uv2();
+
+	// The axis laid along the curve, then the one laid along the frame's side and the one along its up.
+	const int axis = profile_mesh_axis;
+	const int side_axis = (axis + 1) % 3;
+	const int up_axis = (axis + 2) % 3;
+
+	const Vector3 *src_points_r = src_points.ptr();
+	real_t axis_min = src_points_r[0][axis];
+	real_t axis_max = axis_min;
+	for (int i = 1; i < vertex_count; i++) {
+		axis_min = MIN(axis_min, src_points_r[i][axis]);
+		axis_max = MAX(axis_max, src_points_r[i][axis]);
+	}
+	const real_t tile_length = profile_mesh_tile_length > 0.0f ? (real_t)profile_mesh_tile_length : axis_max - axis_min;
+	ERR_FAIL_COND_MSG(tile_length <= (real_t)CMP_EPSILON, "Curve3DMesh: the profile mesh has no extent along its axis. Choose another profile_mesh_axis or set profile_mesh_tile_length.");
+
+	const real_t wanted_copies = Math::round(p_total_length / tile_length);
+	int copies = (int)CLAMP(wanted_copies, (real_t)1.0, (real_t)MAX_COPIES);
+	if (wanted_copies > MAX_COPIES) {
+		WARN_PRINT_ONCE(vformat("Curve3DMesh: the curve would hold %d copies of the profile mesh; only %d are made. Increase profile_mesh_tile_length.", (int64_t)wanted_copies, MAX_COPIES));
+	}
+	ERR_FAIL_COND_MSG((int64_t)copies * vertex_count > INT32_MAX || (int64_t)copies * index_count > INT32_MAX, "Curve3DMesh: the profile mesh is too large to repeat along this curve.");
+
+	const real_t copy_length = p_total_length / copies;
+	// How much each copy is stretched along the curve, for the normals and tangents.
+	const real_t along_scale = copy_length / tile_length;
+
+	// The frames at the centre points, computed exactly as the other profiles compute theirs. A closed
+	// curve gets its first frame again at the end, so the last stretch bends back into the start.
+	struct Frame {
+		Vector3 position;
+		Vector3 tangent;
+		Vector3 binormal;
+		real_t length;
+	};
+	const bool closed = curve->is_closed();
+	const int point_count = p_center_points.size();
+	const int frame_count = closed ? point_count + 1 : point_count;
+	if (frame_count < 2) {
+		return;
+	}
+	LocalVector<Frame> frames;
+	frames.resize(frame_count);
+	Vector3 current_up = up_vector.normalized();
+	for (int i = 0; i < point_count; i++) {
+		const CenterPoint &point = p_center_points[i];
+		Frame &frame = frames[i];
+		frame.position = point.position;
+		frame.tangent = (point.tangent_next + point.tangent_prev).normalized();
+		frame.binormal = _frame_binormal(point, frame.tangent, current_up);
+		frame.length = point.partial_length;
+	}
+	if (closed) {
+		frames[point_count] = frames[0];
+		frames[point_count].length = p_total_length;
+	}
+
+	const int out_vertex_count = copies * vertex_count;
+	r_points.resize(out_vertex_count);
+	r_normals.resize(out_vertex_count);
+	r_tangents.resize(out_vertex_count * 4);
+	r_uvs.resize(out_vertex_count);
+	if (_add_uv2) {
+		r_uv2s.resize(out_vertex_count);
+	}
+	Vector3 *points_w = r_points.ptrw();
+	Vector3 *normals_w = r_normals.ptrw();
+	float *tangents_w = r_tangents.ptrw();
+	Vector2 *uvs_w = r_uvs.ptrw();
+	Vector2 *uv2s_w = _add_uv2 ? r_uv2s.ptrw() : nullptr;
+	const Vector3 *src_normals_r = src_normals.ptr();
+	const float *src_tangents_r = src_tangents.ptr();
+
+	int out = 0;
+	for (int k = 0; k < copies; k++) {
+		for (int v = 0; v < vertex_count; v++, out++) {
+			const Vector3 &source = src_points_r[v];
+			real_t s = (k + (source[axis] - axis_min) / tile_length) * copy_length;
+			if (closed && s > p_total_length) {
+				// A tile length shorter than the mesh lets the last copy run past the end of the loop.
+				s = Math::fposmod(s, (real_t)p_total_length);
+			}
+
+			// The last frame at or before s, and the one after it.
+			int lo = 0;
+			int hi = frame_count - 1;
+			while (hi - lo > 1) {
+				const int mid = (lo + hi) / 2;
+				if (frames[mid].length <= s) {
+					lo = mid;
+				} else {
+					hi = mid;
+				}
+			}
+			const Frame &a = frames[lo];
+			const Frame &b = frames[hi];
+			const real_t span = b.length - a.length;
+			// Past the end of an open curve, the last segment is extended along its direction.
+			const real_t t = span > 0.0f ? (s - a.length) / span : 0.0f;
+			const real_t t_clamped = CLAMP(t, (real_t)0.0, (real_t)1.0);
+
+			const Vector3 position = a.position.lerp(b.position, t);
+			Vector3 tangent = a.tangent.lerp(b.tangent, t_clamped);
+			tangent = tangent.length_squared() > CMP_EPSILON2 ? tangent.normalized() : a.tangent;
+			Vector3 binormal = a.binormal.lerp(b.binormal, t_clamped);
+			binormal -= tangent * binormal.dot(tangent);
+			binormal = binormal.length_squared() > CMP_EPSILON2 ? binormal.normalized() : a.binormal;
+			// The source's side axis goes along -binormal: with the normal as up and the tangent as the
+			// length, that is a rotation of the source, where +binormal would mirror it.
+			const Vector3 side = -binormal;
+			const Vector3 up = -tangent.cross(binormal);
+
+			real_t cross_scale = width;
+			if (width_curve.is_valid()) {
+				cross_scale *= width_curve->sample(CLAMP(s / p_total_length, (real_t)0.0, (real_t)1.0));
+			}
+
+			points_w[out] = position + side * (source[side_axis] * cross_scale) + up * (source[up_axis] * cross_scale);
+
+			// Normals take the inverse transpose of the scaling, here its cofactors, which keep their
+			// direction even when the cross-section shrinks to nothing or is turned inside out.
+			Vector3 normal = up;
+			if (has_normals) {
+				const Vector3 &n = src_normals_r[v];
+				const Vector3 rotated = side * n[side_axis] + up * n[up_axis] + tangent * n[axis];
+				normal = side * (n[side_axis] * cross_scale * along_scale) + up * (n[up_axis] * cross_scale * along_scale) + tangent * (n[axis] * cross_scale * cross_scale);
+				normal = normal.length_squared() > CMP_EPSILON2 ? normal.normalized() : rotated;
+			}
+			normals_w[out] = normal;
+
+			if (has_tangents) {
+				const float *src_tangent = &src_tangents_r[v * 4];
+				const Vector3 rotated = side * src_tangent[side_axis] + up * src_tangent[up_axis] + tangent * src_tangent[axis];
+				Vector3 out_tangent = side * (src_tangent[side_axis] * cross_scale) + up * (src_tangent[up_axis] * cross_scale) + tangent * (src_tangent[axis] * along_scale);
+				out_tangent = out_tangent.length_squared() > CMP_EPSILON2 ? out_tangent.normalized() : rotated;
+				tangents_w[out * 4 + 0] = out_tangent.x;
+				tangents_w[out * 4 + 1] = out_tangent.y;
+				tangents_w[out * 4 + 2] = out_tangent.z;
+				tangents_w[out * 4 + 3] = src_tangent[3];
+			} else {
+				tangents_w[out * 4 + 0] = tangent.x;
+				tangents_w[out * 4 + 1] = tangent.y;
+				tangents_w[out * 4 + 2] = tangent.z;
+				tangents_w[out * 4 + 3] = 1.0;
+			}
+
+			uvs_w[out] = has_uvs ? src_uvs[v] : Vector2();
+			if (_add_uv2) {
+				uv2s_w[out] = has_uv2s ? src_uv2s[v] : Vector2();
+			}
+		}
+	}
+
+	// The source's own winding is kept: the mapping above is a rotation and a scaling that never
+	// mirrors, as the two cross-section axes always share their sign.
+	r_indices.resize(copies * index_count);
+	int *indices_w = r_indices.ptrw();
+	const int *src_indices_r = src_indices.ptr();
+	for (int k = 0; k < copies; k++) {
+		const int offset = k * vertex_count;
+		for (int i = 0; i < index_count; i++) {
+			indices_w[k * index_count + i] = src_indices_r[i] + offset;
+		}
+	}
 }
 
 void Curve3DMesh::_bind_methods() {
@@ -4651,11 +5168,21 @@ void Curve3DMesh::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_segments", "segments"), &Curve3DMesh::set_segments);
 	ClassDB::bind_method(D_METHOD("get_segments"), &Curve3DMesh::get_segments);
 
+	ClassDB::bind_method(D_METHOD("set_profile_mesh", "mesh"), &Curve3DMesh::set_profile_mesh);
+	ClassDB::bind_method(D_METHOD("get_profile_mesh"), &Curve3DMesh::get_profile_mesh);
+	ClassDB::bind_method(D_METHOD("set_profile_mesh_axis", "axis"), &Curve3DMesh::set_profile_mesh_axis);
+	ClassDB::bind_method(D_METHOD("get_profile_mesh_axis"), &Curve3DMesh::get_profile_mesh_axis);
+	ClassDB::bind_method(D_METHOD("set_profile_mesh_tile_length", "length"), &Curve3DMesh::set_profile_mesh_tile_length);
+	ClassDB::bind_method(D_METHOD("get_profile_mesh_tile_length"), &Curve3DMesh::get_profile_mesh_tile_length);
+
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "curve", PROPERTY_HINT_RESOURCE_TYPE, "Curve3D"), "set_curve", "get_curve");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "width", PROPERTY_HINT_RANGE, "0.0,2.0,0.001,or_greater"), "set_width", "get_width");	
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "width_curve", PROPERTY_HINT_RESOURCE_TYPE, "Curve"), "set_width_curve", "get_width_curve");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "scale_uv_by_width"), "set_scale_uv_by_width", "is_scale_uv_by_width");
-	ADD_PROPERTY(PropertyInfo(Variant::INT, "profile", PROPERTY_HINT_ENUM, "Flat,Cross,Tube"), "set_profile", "get_profile");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "profile", PROPERTY_HINT_ENUM, "Flat,Cross,Tube,Mesh"), "set_profile", "get_profile");
+	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "profile_mesh", PROPERTY_HINT_RESOURCE_TYPE, "Mesh"), "set_profile_mesh", "get_profile_mesh");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "profile_mesh_axis", PROPERTY_HINT_ENUM, "X,Y,Z"), "set_profile_mesh_axis", "get_profile_mesh_axis");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "profile_mesh_tile_length", PROPERTY_HINT_RANGE, "0.0,10.0,0.001,or_greater,suffix:m"), "set_profile_mesh_tile_length", "get_profile_mesh_tile_length");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "segments", PROPERTY_HINT_RANGE, "2,100,1,or_greater"), "set_segments", "get_segments");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "tile_segment_uv", PROPERTY_HINT_NONE, "hint_tooltip:Tile UVs for each segment."), "set_tile_segment_UV", "is_tile_segment_UV");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "extend_edges", PROPERTY_HINT_NONE, "hint_tooltip:Extend edges to cover the curve."), "set_extend_edges", "is_extend_edges");
@@ -4676,6 +5203,11 @@ void Curve3DMesh::_bind_methods() {
 	BIND_ENUM_CONSTANT(PROFILE_FLAT);
 	BIND_ENUM_CONSTANT(PROFILE_CROSS);
 	BIND_ENUM_CONSTANT(PROFILE_TUBE);
+	BIND_ENUM_CONSTANT(PROFILE_MESH);
+
+	BIND_ENUM_CONSTANT(PROFILE_MESH_AXIS_X);
+	BIND_ENUM_CONSTANT(PROFILE_MESH_AXIS_Y);
+	BIND_ENUM_CONSTANT(PROFILE_MESH_AXIS_Z);
 }
 
 void Curve3DMesh::_validate_property(PropertyInfo &p_property) const {
@@ -4700,6 +5232,17 @@ void Curve3DMesh::_validate_property(PropertyInfo &p_property) const {
 	}
 
 	if (p_property.name == "scale_uv_by_width" && width_curve.is_null()) {
+		p_property.usage = PROPERTY_USAGE_NO_EDITOR;
+	}
+
+	if (profile == PROFILE_MESH) {
+		// A bent mesh keeps its own geometry and UVs: only the frames and the width shape it.
+		if (p_property.name == "extend_edges" || p_property.name == "interleave_vertices" || p_property.name == "filter_overlaps" ||
+				p_property.name == "segments" || p_property.name == "tile_segment_uv" || p_property.name == "scale_uv_by_length" ||
+				p_property.name == "scale_uv_by_width" || p_property.name == "corner_threshold" || p_property.name == "smooth_shaded_corners") {
+			p_property.usage = PROPERTY_USAGE_NO_EDITOR;
+		}
+	} else if (p_property.name.begins_with("profile_mesh")) {
 		p_property.usage = PROPERTY_USAGE_NO_EDITOR;
 	}
 }
@@ -4924,6 +5467,52 @@ void Curve3DMesh::set_extend_edges(bool p_extend) {
 
 bool Curve3DMesh::is_extend_edges() const {
 	return extend_edges;
+}
+
+void Curve3DMesh::set_profile_mesh(const Ref<Mesh> &p_mesh) {
+	// Building from itself would never return.
+	ERR_FAIL_COND_MSG(p_mesh.ptr() == this, "Curve3DMesh: a mesh cannot be its own profile mesh.");
+	if (profile_mesh != p_mesh) {
+		if (profile_mesh.is_valid()) {
+			profile_mesh->disconnect_changed(callable_mp(static_cast<PrimitiveMesh *>(this), (&PrimitiveMesh::request_update)));
+		}
+
+		profile_mesh = p_mesh;
+
+		if (profile_mesh.is_valid()) {
+			profile_mesh->connect_changed(callable_mp(static_cast<PrimitiveMesh *>(this), (&PrimitiveMesh::request_update)));
+		}
+
+		request_update();
+	}
+}
+
+Ref<Mesh> Curve3DMesh::get_profile_mesh() const {
+	return profile_mesh;
+}
+
+void Curve3DMesh::set_profile_mesh_axis(ProfileMeshAxis p_axis) {
+	ERR_FAIL_INDEX((int)p_axis, 3);
+	if (profile_mesh_axis != p_axis) {
+		profile_mesh_axis = p_axis;
+		request_update();
+	}
+}
+
+Curve3DMesh::ProfileMeshAxis Curve3DMesh::get_profile_mesh_axis() const {
+	return profile_mesh_axis;
+}
+
+void Curve3DMesh::set_profile_mesh_tile_length(float p_length) {
+	p_length = MAX(p_length, 0.0f);
+	if (profile_mesh_tile_length != p_length) {
+		profile_mesh_tile_length = p_length;
+		request_update();
+	}
+}
+
+float Curve3DMesh::get_profile_mesh_tile_length() const {
+	return profile_mesh_tile_length;
 }
 
 Curve3DMesh::Curve3DMesh() {
