@@ -39,6 +39,14 @@
 #include "drivers/gles3/storage/material_storage.h"
 #include "drivers/gles3/storage/utilities.h"
 
+// GLES3/WebGL2 headers lack the 16-bit normalized formats; these are EXT_texture_norm16's values.
+#ifndef GL_R16
+#define GL_R16 0x822A
+#endif
+#ifndef GL_RG16
+#define GL_RG16 0x822C
+#endif
+
 using namespace GLES3;
 
 TextureStorage *TextureStorage::singleton = nullptr;
