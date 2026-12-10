@@ -4036,19 +4036,27 @@ void Curve3DMesh::_create_mesh_array(Array &p_arr) const {
 		
 		_generate_curve_points(center_points, total_length);
 		
-		LocalVector<EdgePoint> edge_points;
 		int radial_segments = (profile==PROFILE_FLAT) ? 1 : segments;
-		_generate_edge_vertices(center_points, total_length, radial_segments, _uv2_padding, edge_points);
-		
-		if (interleave_vertices && (profile != PROFILE_TUBE)) {
-			_interleave_edge_vertices(edge_points, center_points, radial_segments);
+		const bool interleave = interleave_vertices && (profile != PROFILE_TUBE);
+
+		if (width == 0.0 && !interleave) {
+			// Ribbons widened later by a shader. Nothing can be filtered at zero width, so the
+			// vertices and triangles are written directly.
+			_generate_zero_width(center_points, total_length, radial_segments, _uv2_padding, points, normals, tangents, uvs, uv2s, indices);
+		} else {
+			LocalVector<EdgePoint> edge_points;
+			_generate_edge_vertices(center_points, total_length, radial_segments, _uv2_padding, edge_points);
+
+			if (interleave) {
+				_interleave_edge_vertices(edge_points, center_points, radial_segments);
+			}
+
+			if (filter_overlaps) {
+				_filter_overlapping_vertices(edge_points, center_points, radial_segments);
+			}
+
+			_generate_triangles(edge_points, radial_segments, points, normals, tangents, uvs, uv2s, indices);
 		}
-		
-		if (filter_overlaps) {
-			_filter_overlapping_vertices(edge_points, center_points, radial_segments);
-		}
-		
-		_generate_triangles(edge_points, radial_segments, points, normals, tangents, uvs, uv2s, indices);
 	}
 
 	if (indices.is_empty()) {
@@ -4079,6 +4087,31 @@ void Curve3DMesh::_create_mesh_array(Array &p_arr) const {
 }
 
 
+// Mirrors Curve3D::_bake_segment3d(), walking the subdivision in order so the points come out sorted.
+void Curve3DMesh::_tessellate_segment(LocalVector<CenterPoint> &r_points, const Vector3 &p_a, const Vector3 &p_control_a, const Vector3 &p_control_b, const Vector3 &p_b,
+		float p_tilt_a, float p_tilt_b, real_t p_begin, real_t p_end, int p_depth, int p_max_depth, real_t p_cos_tolerance) {
+	const real_t mp = p_begin + (p_end - p_begin) * 0.5;
+	const Vector3 beg = p_a.bezier_interpolate(p_control_a, p_control_b, p_b, p_begin);
+	const Vector3 mid = p_a.bezier_interpolate(p_control_a, p_control_b, p_b, mp);
+	const Vector3 end = p_a.bezier_interpolate(p_control_a, p_control_b, p_b, p_end);
+
+	const Vector3 na = (mid - beg).normalized();
+	const Vector3 nb = (end - mid).normalized();
+
+	if (p_depth < p_max_depth) {
+		_tessellate_segment(r_points, p_a, p_control_a, p_control_b, p_b, p_tilt_a, p_tilt_b, p_begin, mp, p_depth + 1, p_max_depth, p_cos_tolerance);
+	}
+	if (na.dot(nb) < p_cos_tolerance) {
+		CenterPoint point;
+		point.position = mid;
+		point.tilt = Math::lerp(p_tilt_a, p_tilt_b, (float)mp);
+		r_points.push_back(point);
+	}
+	if (p_depth < p_max_depth) {
+		_tessellate_segment(r_points, p_a, p_control_a, p_control_b, p_b, p_tilt_a, p_tilt_b, mp, p_end, p_depth + 1, p_max_depth, p_cos_tolerance);
+	}
+}
+
 void Curve3DMesh::_generate_curve_points(LocalVector<CenterPoint> &center_points, float &total_length) const {	
 	int point_count = 0;
 	switch(tesselation_mode)
@@ -4097,17 +4130,35 @@ void Curve3DMesh::_generate_curve_points(LocalVector<CenterPoint> &center_points
 			}
 		} break;
 		case TESSELATION_ADAPTIVE: {
-			PackedVector3Array pts = curve->tessellate(5, tesselation_tolerance);
-			point_count = pts.size();
-			if(curve->is_closed()) {
-				point_count--;
+			// The same points as Curve3D::tessellate(5, tesselation_tolerance), but each point's tilt is
+			// interpolated from its segment parameter, as Curve3D bakes tilts. Looking it up by closest
+			// offset instead forced a full bake of the curve and a linear search of it for every point.
+			const int control_count = curve->get_point_count();
+			const bool closed = curve->is_closed();
+			const int num_intervals = closed ? control_count : control_count - 1;
+			const real_t cos_tolerance = Math::cos(Math::deg_to_rad((real_t)tesselation_tolerance));
+			center_points.reserve(control_count * 8);
+
+			CenterPoint first;
+			first.position = curve->get_point_position(0);
+			first.tilt = curve->get_point_tilt(0);
+			center_points.push_back(first);
+			for (int i = 0; i < num_intervals; i++) {
+				const int next = (i + 1) % control_count;
+				const Vector3 a = curve->get_point_position(i);
+				const Vector3 b = curve->get_point_position(next);
+				const float tilt_a = curve->get_point_tilt(i);
+				const float tilt_b = curve->get_point_tilt(next);
+				_tessellate_segment(center_points, a, a + curve->get_point_out(i), b + curve->get_point_in(next), b, tilt_a, tilt_b, 0.0, 1.0, 0, 5, cos_tolerance);
+				// A closed curve ends where it began: its first point is not repeated.
+				if (next != 0) {
+					CenterPoint end;
+					end.position = b;
+					end.tilt = tilt_b;
+					center_points.push_back(end);
+				}
 			}
-			center_points.resize(point_count);
-			for(int i=0;i<point_count;i++) {
-				float offset = curve->get_closest_offset(pts[i]);
-				center_points[i].position = pts[i];
-				center_points[i].tilt = curve->sample_baked_tilt(offset);
-			}
+			point_count = center_points.size();
 		} break;
 		case TESSELATION_DISABLED: {
 			point_count = curve->get_point_count();
@@ -4223,6 +4274,19 @@ void Curve3DMesh::_generate_edge_vertices(LocalVector<CenterPoint> &center_point
 	const bool zero_width = (width == 0.0);
 	const bool _add_uv2 = get_add_uv2();
 
+	edge_points.reserve(point_count * (smooth_shaded_corners ? 1 : 2) * edge_count * radial_segments);
+
+	// Every vector rotated about a tangent below is perpendicular to it, so a rotation by angle a
+	// reduces to v * cos(a) + tangent.cross(v) * sin(a), with the sines and cosines computed once.
+	LocalVector<float> segment_cos;
+	LocalVector<float> segment_sin;
+	segment_cos.resize(radial_segments);
+	segment_sin.resize(radial_segments);
+	for (int j = 0; j < radial_segments; j++) {
+		segment_cos[j] = Math::cos(j * segment_angle);
+		segment_sin[j] = Math::sin(j * segment_angle);
+	}
+
 	for (int i = 0; i < point_count; i++) {
 
 		float corner_cosine = center_points[i].tangent_prev.dot(center_points[i].tangent_next);
@@ -4251,7 +4315,9 @@ void Curve3DMesh::_generate_edge_vertices(LocalVector<CenterPoint> &center_point
 				current_up = binormal.cross(tangent_avg);
 			}
 			binormal.normalize();
-			binormal.rotate(tangent_avg, center_points[i].tilt);
+			if (center_points[i].tilt != 0.0f) {
+				binormal.rotate(tangent_avg, center_points[i].tilt);
+			}
 			spoke = binormal * width * local_width * 0.5;
 
 			width_correction = sqrt(2.0/(1.0 + corner_cosine));
@@ -4283,14 +4349,14 @@ void Curve3DMesh::_generate_edge_vertices(LocalVector<CenterPoint> &center_point
 		}
 		point.uv.x = u;
 		point.tangent = tangent;
+		const Vector3 spoke_perpendicular = tangent_avg.cross(spoke);
 
 		for(int e = 0; e < edge_count; e++) {
 			int edge = e * 2 - 1;
 			for(int j=0; j < radial_segments; j++) {
 				if(!zero_width)
 				{
-					float angle = j * segment_angle;
-					Vector3 spoke_rotated = spoke.rotated(tangent_avg, angle);
+					Vector3 spoke_rotated = spoke * segment_cos[j] + spoke_perpendicular * segment_sin[j];
 
 					Vector3 stretched_component = spoke_rotated.dot(width_correction_dir) * width_correction_dir;
 					Vector3 fixed_component = spoke_rotated - stretched_component;
@@ -4298,9 +4364,8 @@ void Curve3DMesh::_generate_edge_vertices(LocalVector<CenterPoint> &center_point
 			
 					point.position = center_points[i].position + edge*spoke_rotated;
 
-					Vector3 normal_rotated = (profile == PROFILE_TUBE) ? -edge*normal.cross(tangent) : normal;
-					normal_rotated.rotate(tangent, angle);
-					point.normal = normal_rotated;
+					const Vector3 normal_base = (profile == PROFILE_TUBE) ? -edge*normal.cross(tangent) : normal;
+					point.normal = normal_base * segment_cos[j] + tangent.cross(normal_base) * segment_sin[j];
 				}
 				else {
 					point.position = center_points[i].position;
@@ -4343,9 +4408,8 @@ void Curve3DMesh::_generate_edge_vertices(LocalVector<CenterPoint> &center_point
 					int duplicated_index = edge_points.size() - radial_segments*edge_count;
 					point = edge_points[duplicated_index];
 					point.tangent = tangent;
-					Vector3 normal_rotated = (profile == PROFILE_TUBE) ? -edge*normal.cross(tangent) : normal;
-					normal_rotated.rotate(tangent, j * segment_angle);
-					point.normal = normal_rotated;
+					const Vector3 normal_base = (profile == PROFILE_TUBE) ? -edge*normal.cross(tangent) : normal;
+					point.normal = normal_base * segment_cos[j] + tangent.cross(normal_base) * segment_sin[j];
 					int index = edge_points.size();
 					point.prev_point = index - radial_segments;
 					edge_points[point.prev_point].next_point = index;
@@ -4499,26 +4563,50 @@ void Curve3DMesh::_generate_triangles(LocalVector<EdgePoint> &edge_points, int r
 	 Vector<int> &indices) const {
 		bool _add_uv2 = get_add_uv2();
 
-#define ADD_POINT(m_point) \
-	points.push_back((m_point).position); \
-	normals.push_back((m_point).normal); \
-	uvs.push_back((m_point).uv); \
-	if (_add_uv2) { \
-		uv2s.push_back((m_point).uv2); \
-	} \
-	tangents.push_back((m_point).tangent.x); \
-	tangents.push_back((m_point).tangent.y); \
-	tangents.push_back((m_point).tangent.z); \
-	tangents.push_back(1.0);
-
-
-		for(uint32_t k=0;k < edge_points.size(); ++k) {
-			EdgePoint* point = &edge_points[k];
-			if(!point->removed) {
-					point->source_index = points.size();
-					ADD_POINT(*point)
-				}
+		// Write the vertices that survived through raw pointers, with every array sized once.
+		int kept = 0;
+		for (uint32_t k = 0; k < edge_points.size(); ++k) {
+			if (!edge_points[k].removed) {
+				kept++;
+			}
 		}
+		points.resize(kept);
+		normals.resize(kept);
+		uvs.resize(kept);
+		tangents.resize(kept * 4);
+		if (_add_uv2) {
+			uv2s.resize(kept);
+		}
+		Vector3 *points_w = points.ptrw();
+		Vector3 *normals_w = normals.ptrw();
+		Vector2 *uvs_w = uvs.ptrw();
+		Vector2 *uv2s_w = _add_uv2 ? uv2s.ptrw() : nullptr;
+		float *tangents_w = tangents.ptrw();
+
+		int vertex = 0;
+		for (uint32_t k = 0; k < edge_points.size(); ++k) {
+			EdgePoint *point = &edge_points[k];
+			if (point->removed) {
+				continue;
+			}
+			point->source_index = vertex;
+			points_w[vertex] = point->position;
+			normals_w[vertex] = point->normal;
+			uvs_w[vertex] = point->uv;
+			if (_add_uv2) {
+				uv2s_w[vertex] = point->uv2;
+			}
+			tangents_w[vertex * 4 + 0] = point->tangent.x;
+			tangents_w[vertex * 4 + 1] = point->tangent.y;
+			tangents_w[vertex * 4 + 2] = point->tangent.z;
+			tangents_w[vertex * 4 + 3] = 1.0;
+			vertex++;
+		}
+
+		// Each edge point starts at most one triangle on a flat or cross profile, and two on a tube.
+		indices.resize(edge_points.size() * ((profile == PROFILE_TUBE) ? 6 : 3));
+		int *indices_w = indices.ptrw();
+		int index_count = 0;
 
 		if(profile != PROFILE_TUBE){
 			for(int j = 0; j < radial_segments; j++) {
@@ -4553,9 +4641,9 @@ void Curve3DMesh::_generate_triangles(LocalVector<EdgePoint> &edge_points, int r
 					}
 
 					if(!skip_face) {	
-						indices.push_back(last_edge_idx[1]->source_index);
-						indices.push_back(last_edge_idx[0]->source_index);
-						indices.push_back(point->source_index);
+						indices_w[index_count++] = last_edge_idx[1]->source_index;
+						indices_w[index_count++] = last_edge_idx[0]->source_index;
+						indices_w[index_count++] = point->source_index;
 					}
 
 					last_edge_idx[point->edge] = &edge_points[point_index];
@@ -4579,9 +4667,9 @@ void Curve3DMesh::_generate_triangles(LocalVector<EdgePoint> &edge_points, int r
 
 					if(next_point->prev_connected || top_point->next_connected)
 					{
-						indices.push_back(point->source_index);
-						indices.push_back(next_point->source_index);
-						indices.push_back(top_point->source_index);
+						indices_w[index_count++] = point->source_index;
+						indices_w[index_count++] = next_point->source_index;
+						indices_w[index_count++] = top_point->source_index;
 					}
 
 					while(bottom_point->removed) {
@@ -4590,14 +4678,223 @@ void Curve3DMesh::_generate_triangles(LocalVector<EdgePoint> &edge_points, int r
 
 					if(point->next_connected || bottom_point->prev_connected) 
 					{
-						indices.push_back(point->source_index);
-						indices.push_back(bottom_point->source_index);
-						indices.push_back(next_point->source_index);
+						indices_w[index_count++] = point->source_index;
+						indices_w[index_count++] = bottom_point->source_index;
+						indices_w[index_count++] = next_point->source_index;
 					}
 				}
 			}
 
 		}
+
+		indices.resize(index_count);
+}
+
+// The vertices and triangles _generate_edge_vertices() and _generate_triangles() make at zero width,
+// written directly. Every edge point then sits on its centre point, so the overlap filter never
+// removes one, and the linked list of edge points reduces to rings of edge_count * radial_segments
+// vertices: one ring per centre point, and a second for a corner split for flat shading.
+void Curve3DMesh::_generate_zero_width(LocalVector<CenterPoint> &center_points, float total_length, int radial_segments, float _uv2_padding,
+		Vector<Vector3> &points, Vector<Vector3> &normals, Vector<float> &tangents, Vector<Vector2> &uvs, Vector<Vector2> &uv2s, Vector<int> &indices) const {
+	const bool is_tube = (profile == PROFILE_TUBE);
+	const int edge_count = is_tube ? 1 : 2;
+	const int ring_size = edge_count * radial_segments;
+	const int point_count = center_points.size();
+	const bool _add_uv2 = get_add_uv2();
+
+	float segment_angle = Math::PI;
+	if (profile == PROFILE_CROSS) {
+		segment_angle = Math::PI / radial_segments;
+	} else if (is_tube) {
+		segment_angle = Math::PI * 2.0 / radial_segments;
+	}
+
+	const float horizontal_total = total_length + 2.0 * _uv2_padding;
+	const float length_h = total_length / horizontal_total;
+	const float padding_h = _uv2_padding / horizontal_total;
+
+	const float max_width = width * (width_curve.is_valid() ? MAX(width_curve->get_max_value(), -width_curve->get_min_value()) : 1.0);
+	const float length_v = 1.0 / radial_segments;
+	const float edge_padding = length_v * (is_tube ? 1.0 : max_width / (max_width + _uv2_padding));
+
+	// Corners first, so the arrays can be sized once.
+	const float corner_scalar_threshold = Math::cos(corner_threshold);
+	int ring_count = point_count;
+	for (int i = 0; i < point_count; i++) {
+		CenterPoint &center = center_points[i];
+		center.corner_point = center.corner_point || (center.tangent_prev.dot(center.tangent_next) < corner_scalar_threshold);
+		if (!smooth_shaded_corners && center.corner_point) {
+			ring_count++;
+		}
+	}
+
+	const int vertex_count = ring_count * ring_size;
+	points.resize(vertex_count);
+	normals.resize(vertex_count);
+	uvs.resize(vertex_count);
+	tangents.resize(vertex_count * 4);
+	if (_add_uv2) {
+		uv2s.resize(vertex_count);
+	}
+	Vector3 *points_w = points.ptrw();
+	Vector3 *normals_w = normals.ptrw();
+	Vector2 *uvs_w = uvs.ptrw();
+	Vector2 *uv2s_w = _add_uv2 ? uv2s.ptrw() : nullptr;
+	float *tangents_w = tangents.ptrw();
+
+	LocalVector<float> segment_cos;
+	LocalVector<float> segment_sin;
+	segment_cos.resize(radial_segments);
+	segment_sin.resize(radial_segments);
+	for (int j = 0; j < radial_segments; j++) {
+		segment_cos[j] = Math::cos(j * segment_angle);
+		segment_sin[j] = Math::sin(j * segment_angle);
+	}
+
+	// Whether each ring joins the ring before it and the one after it.
+	const uint8_t RING_PREV_CONNECTED = 1;
+	const uint8_t RING_NEXT_CONNECTED = 2;
+	LocalVector<uint8_t> ring_flags;
+	ring_flags.resize(ring_count);
+	for (int r = 0; r < ring_count; r++) {
+		ring_flags[r] = RING_PREV_CONNECTED | RING_NEXT_CONNECTED;
+	}
+
+	// With no width there is no binormal; the normal is taken against a fixed axis, as at zero width before.
+	const Vector3 binormal = Vector3(0.0, 0.0, 1.0);
+	int ring = 0;
+	for (int i = 0; i < point_count; i++) {
+		const CenterPoint &center = center_points[i];
+		float u = center.partial_length / total_length;
+
+		float v_offset = 0.5;
+		if (scale_UV_by_width && width_curve.is_valid()) {
+			v_offset *= width_curve->sample(u);
+		}
+
+		const bool split = !smooth_shaded_corners && center.corner_point;
+		const Vector3 tangent = split ? center.tangent_prev : (center.tangent_next + center.tangent_prev).normalized();
+		const Vector3 normal = -tangent.cross(binormal).normalized();
+
+		const float uv2_x = padding_h + u * length_h;
+		if (scale_UV_by_length) {
+			u *= total_length;
+		}
+
+		const int ring_start = ring * ring_size;
+		for (int e = 0; e < edge_count; e++) {
+			const int edge = e * 2 - 1;
+			for (int j = 0; j < radial_segments; j++) {
+				const int v = ring_start + e * radial_segments + j;
+				points_w[v] = center.position;
+				normals_w[v] = normal;
+				float uv_y;
+				if (profile == PROFILE_CROSS && tile_segment_UV) {
+					uv_y = (e + j) * length_v;
+				} else if (is_tube) {
+					uv_y = (float)j / radial_segments;
+				} else {
+					uv_y = 0.5 + edge * v_offset;
+				}
+				uvs_w[v] = Vector2(u, uv_y);
+				if (_add_uv2) {
+					uv2s_w[v] = Vector2(uv2_x, e * edge_padding + j * length_v);
+				}
+				tangents_w[v * 4 + 0] = tangent.x;
+				tangents_w[v * 4 + 1] = tangent.y;
+				tangents_w[v * 4 + 2] = tangent.z;
+				tangents_w[v * 4 + 3] = 1.0;
+			}
+		}
+		ring++;
+
+		if (split) {
+			// The same positions and UVs again, shaded along the outgoing tangent. As in the general
+			// path, these normals are rotated per segment while the first ring's are not.
+			const Vector3 split_tangent = center.tangent_next;
+			const Vector3 split_normal = -split_tangent.cross(binormal).normalized();
+			const int split_start = ring * ring_size;
+			for (int e = 0; e < edge_count; e++) {
+				const int edge = e * 2 - 1;
+				for (int j = 0; j < radial_segments; j++) {
+					const int source = ring_start + e * radial_segments + j;
+					const int v = split_start + e * radial_segments + j;
+					points_w[v] = points_w[source];
+					uvs_w[v] = uvs_w[source];
+					if (_add_uv2) {
+						uv2s_w[v] = uv2s_w[source];
+					}
+					const Vector3 normal_base = is_tube ? -edge * split_normal.cross(split_tangent) : split_normal;
+					normals_w[v] = normal_base * segment_cos[j] + split_tangent.cross(normal_base) * segment_sin[j];
+					tangents_w[v * 4 + 0] = split_tangent.x;
+					tangents_w[v * 4 + 1] = split_tangent.y;
+					tangents_w[v * 4 + 2] = split_tangent.z;
+					tangents_w[v * 4 + 3] = 1.0;
+				}
+			}
+			ring_flags[ring - 1] &= (uint8_t)~RING_NEXT_CONNECTED;
+			ring_flags[ring] &= (uint8_t)~RING_PREV_CONNECTED;
+			ring++;
+		}
+	}
+
+	if (!curve->is_closed()) {
+		ring_flags[0] &= (uint8_t)~RING_PREV_CONNECTED;
+		ring_flags[ring_count - 1] &= (uint8_t)~RING_NEXT_CONNECTED;
+	}
+
+	indices.resize(vertex_count * (is_tube ? 6 : 3));
+	int *indices_w = indices.ptrw();
+	int index_count = 0;
+
+	if (!is_tube) {
+		// Each segment j is a strip zigzagging between its two edges: position k along it is ring k / 2,
+		// edge k % 2. It is walked once around from its third vertex, as _generate_triangles() does, each
+		// vertex closing a triangle with the last vertex seen on either edge.
+		const int strip_length = ring_count * 2;
+		for (int j = 0; j < radial_segments; j++) {
+			int last[2] = { 0, 1 };
+			int k = 1;
+			do {
+				k = (k + 1) % strip_length;
+				const int edge = k % 2;
+				const uint8_t flags_k = ring_flags[k / 2];
+				const uint8_t flags_0 = ring_flags[last[0] / 2];
+				const uint8_t flags_1 = ring_flags[last[1] / 2];
+				const uint8_t flags_other = edge ? flags_0 : flags_1;
+				const bool skip_face = (!(flags_0 & RING_NEXT_CONNECTED) && !(flags_1 & RING_NEXT_CONNECTED)) ||
+						(!(flags_k & RING_PREV_CONNECTED) && !(flags_other & RING_PREV_CONNECTED));
+				if (!skip_face) {
+					indices_w[index_count++] = (last[1] / 2) * ring_size + radial_segments + j;
+					indices_w[index_count++] = (last[0] / 2) * ring_size + j;
+					indices_w[index_count++] = (k / 2) * ring_size + edge * radial_segments + j;
+				}
+				last[edge] = k;
+			} while (k != 1);
+		}
+	} else {
+		for (int r = 0; r < ring_count; r++) {
+			const int next_ring = (r + 1) % ring_count;
+			// Both of a quad's triangles are kept unless the rings on either side of it are split.
+			if (!(ring_flags[next_ring] & RING_PREV_CONNECTED) && !(ring_flags[r] & RING_NEXT_CONNECTED)) {
+				continue;
+			}
+			for (int j = 0; j < radial_segments; j++) {
+				const int point = r * ring_size + j;
+				const int next = next_ring * ring_size + j;
+				const int top = r * ring_size + (j + 1) % radial_segments;
+				const int bottom = next_ring * ring_size + (j + radial_segments - 1) % radial_segments;
+				indices_w[index_count++] = point;
+				indices_w[index_count++] = next;
+				indices_w[index_count++] = top;
+				indices_w[index_count++] = point;
+				indices_w[index_count++] = bottom;
+				indices_w[index_count++] = next;
+			}
+		}
+	}
+
+	indices.resize(index_count);
 }
 
 void Curve3DMesh::_bind_methods() {

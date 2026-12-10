@@ -476,6 +476,8 @@ private:
 	void _interleave_edge_vertices(LocalVector<EdgePoint> &edge_points, LocalVector<CenterPoint> &center_points, int radial_segments) const;
 	void _filter_overlapping_vertices(LocalVector<EdgePoint> &edge_points, LocalVector<CenterPoint> &center_points, int radial_segments) const;
 	void _generate_triangles(LocalVector<EdgePoint> &edge_points, int radial_segments, Vector<Vector3> &points, Vector<Vector3> &normals, Vector<float> &tangents, Vector<Vector2> &uvs, Vector<Vector2> &uv2s, Vector<int> &indices) const;
+	void _generate_zero_width(LocalVector<CenterPoint> &center_points, float total_length, int radial_segments, float _uv2_padding, Vector<Vector3> &points, Vector<Vector3> &normals, Vector<float> &tangents, Vector<Vector2> &uvs, Vector<Vector2> &uv2s, Vector<int> &indices) const;
+	static void _tessellate_segment(LocalVector<CenterPoint> &r_points, const Vector3 &p_a, const Vector3 &p_control_a, const Vector3 &p_control_b, const Vector3 &p_b, float p_tilt_a, float p_tilt_b, real_t p_begin, real_t p_end, int p_depth, int p_max_depth, real_t p_cos_tolerance);
 
 protected:
 	static void _bind_methods();
