@@ -32,6 +32,8 @@
 
 #include "godot_midi.h"
 
+#include "core/os/os.h"
+
 #ifdef PROXY_TO_PTHREAD_ENABLED
 #include "core/object/callable_mp.h"
 #endif
