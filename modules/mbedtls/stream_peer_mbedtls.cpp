@@ -256,6 +256,9 @@ void StreamPeerMbedTLS::poll() {
 		// Clean close (disconnect)
 		disconnect_from_stream();
 		return;
+	} else if (ret == MBEDTLS_ERR_SSL_RECEIVED_NEW_SESSION_TICKET) {
+		// A TLS 1.3 server may send a session ticket at any time after the
+		// handshake. Re-connection cookies are not currently supported, ignore it.
 	} else if (ret < 0) {
 		TLSContextMbedTLS::print_mbedtls_error(ret);
 		disconnect_from_stream();
