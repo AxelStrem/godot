@@ -33,6 +33,15 @@
 		<member name="profile" type="int" setter="set_profile" getter="get_profile" enum="Curve3DMesh.Profile" default="0">
 			Determines the shape of the mesh's cross-section.
 		</member>
+		<member name="profile_mesh" type="Mesh" setter="set_profile_mesh" getter="get_profile_mesh">
+			With [constant PROFILE_MESH], the mesh repeated along the curve. Only its surface 0 is used, and only its positions, normals, tangents, UVs and UV2s. It must be made of triangles, indexed or not.
+		</member>
+		<member name="profile_mesh_axis" type="int" setter="set_profile_mesh_axis" getter="get_profile_mesh_axis" enum="Curve3DMesh.ProfileMeshAxis" default="2">
+			With [constant PROFILE_MESH], the axis of [member profile_mesh] that is laid along the curve, its lowest end at the curve's start. Of the two other axes, the one that follows it in X, Y, Z order goes across the curve and the last one goes along the curve's up direction: with the default Z axis, the source mesh's X goes across and its Y up.
+		</member>
+		<member name="profile_mesh_tile_length" type="float" setter="set_profile_mesh_tile_length" getter="get_profile_mesh_tile_length" default="0.0">
+			With [constant PROFILE_MESH], the length one copy of [member profile_mesh] should take along the curve. The curve holds [code]round(length / profile_mesh_tile_length)[/code] copies, at least 1 and at most 1024, each stretched so that they fill the curve exactly. If [code]0[/code], the source mesh's own size along [member profile_mesh_axis] is used.
+		</member>
 		<member name="tesselation_mode" type="int" setter="set_tesselation_mode" getter="get_tesselation_mode" enum="Curve3DMesh.TesselationMode" default="1">
 			Tesselation mode for the mesh.
 		</member>
@@ -65,11 +74,25 @@
 		<constant name="PROFILE_FLAT" value="0" enum="Profile">
 			Flat ribbon-like profile.
 		</constant>
-		<constant name="PROFILE_TUBE" value="1" enum="Profile">
+		<constant name="PROFILE_CROSS" value="1" enum="Profile">
+			Cross-shaped profile. The mesh will be composed of several flat segments crossing each other.
+		</constant>
+		<constant name="PROFILE_TUBE" value="2" enum="Profile">
 			Tube profile. The mesh will be a tube with a circular cross-section.
 		</constant>
-		<constant name="PROFILE_CROSS" value="2" enum="Profile">
-			Cross-shaped profile. The mesh will be composed of several flat segments crossing each other.
+		<constant name="PROFILE_MESH" value="3" enum="Profile">
+			[member profile_mesh] repeated along the curve and bent by it, for rails, pipes, wires or tentacles with detail. The copies are stretched to fill the curve exactly and meet end to end: the result is seamless wherever the source mesh's two ends match. Across the curve, the source mesh is scaled by [member width] and [member width_curve], so a [member width] of [code]1.0[/code] keeps its own size (the default, [code]0.5[/code], halves it).
+			The source mesh's UVs and UV2s are copied unchanged, so a texture repeats with every copy, and no lightmap size hint is computed. [member extend_edges], [member interleave_vertices], [member filter_overlaps], [member segments], [member tile_segment_uv], [member scale_uv_by_length], [member scale_uv_by_width], [member corner_threshold] and [member smooth_shaded_corners] do not apply. The tessellation settings set how closely the curve is followed: between its points, the mesh is bent along straight lines.
+			[b]Note:[/b] Sharp corners are not mitred, so the mesh pinches or folds there. On a closed curve with [member follow_curve], the frame accumulates a twist along the loop, which the last stretch of the curve undoes, so the mesh may visibly twist just before the loop closes.
+		</constant>
+		<constant name="PROFILE_MESH_AXIS_X" value="0" enum="ProfileMeshAxis">
+			The source mesh's X axis is laid along the curve.
+		</constant>
+		<constant name="PROFILE_MESH_AXIS_Y" value="1" enum="ProfileMeshAxis">
+			The source mesh's Y axis is laid along the curve.
+		</constant>
+		<constant name="PROFILE_MESH_AXIS_Z" value="2" enum="ProfileMeshAxis">
+			The source mesh's Z axis is laid along the curve.
 		</constant>
 	</constants>
 </class>

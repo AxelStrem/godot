@@ -416,7 +416,14 @@ public:
 	enum Profile {
 		PROFILE_FLAT,
 		PROFILE_CROSS,
-		PROFILE_TUBE
+		PROFILE_TUBE,
+		PROFILE_MESH
+	};
+
+	enum ProfileMeshAxis {
+		PROFILE_MESH_AXIS_X,
+		PROFILE_MESH_AXIS_Y,
+		PROFILE_MESH_AXIS_Z
 	};
 
 private:
@@ -436,6 +443,10 @@ private:
 
 	Profile profile = PROFILE_FLAT;
 	int segments = 2;
+
+	Ref<Mesh> profile_mesh;
+	ProfileMeshAxis profile_mesh_axis = PROFILE_MESH_AXIS_Z;
+	float profile_mesh_tile_length = 0.0;
 
 	bool interleave_vertices = false;
 	bool filter_overlaps = false;
@@ -477,6 +488,8 @@ private:
 	void _filter_overlapping_vertices(LocalVector<EdgePoint> &edge_points, LocalVector<CenterPoint> &center_points, int radial_segments) const;
 	void _generate_triangles(LocalVector<EdgePoint> &edge_points, int radial_segments, Vector<Vector3> &points, Vector<Vector3> &normals, Vector<float> &tangents, Vector<Vector2> &uvs, Vector<Vector2> &uv2s, Vector<int> &indices) const;
 	void _generate_zero_width(LocalVector<CenterPoint> &center_points, float total_length, int radial_segments, float _uv2_padding, Vector<Vector3> &points, Vector<Vector3> &normals, Vector<float> &tangents, Vector<Vector2> &uvs, Vector<Vector2> &uv2s, Vector<int> &indices) const;
+	Vector3 _frame_binormal(const CenterPoint &p_point, const Vector3 &p_tangent_avg, Vector3 &r_current_up) const;
+	void _generate_mesh_profile(const LocalVector<CenterPoint> &p_center_points, float p_total_length, Vector<Vector3> &r_points, Vector<Vector3> &r_normals, Vector<float> &r_tangents, Vector<Vector2> &r_uvs, Vector<Vector2> &r_uv2s, Vector<int> &r_indices) const;
 	static void _tessellate_segment(LocalVector<CenterPoint> &r_points, const Vector3 &p_a, const Vector3 &p_control_a, const Vector3 &p_control_b, const Vector3 &p_b, float p_tilt_a, float p_tilt_b, real_t p_begin, real_t p_end, int p_depth, int p_max_depth, real_t p_cos_tolerance);
 
 protected:
@@ -538,11 +551,21 @@ public:
 	void set_extend_edges(bool p_extend);
 	bool is_extend_edges() const;
 
+	void set_profile_mesh(const Ref<Mesh> &p_mesh);
+	Ref<Mesh> get_profile_mesh() const;
+
+	void set_profile_mesh_axis(ProfileMeshAxis p_axis);
+	ProfileMeshAxis get_profile_mesh_axis() const;
+
+	void set_profile_mesh_tile_length(float p_length);
+	float get_profile_mesh_tile_length() const;
+
 	Curve3DMesh();
 };
 
 VARIANT_ENUM_CAST(Curve3DMesh::TesselationMode)
 VARIANT_ENUM_CAST(Curve3DMesh::Profile)
+VARIANT_ENUM_CAST(Curve3DMesh::ProfileMeshAxis)
 
 /**
 	A single point for use in particle systems
