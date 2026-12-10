@@ -4456,9 +4456,12 @@ void Curve3DMesh::_interleave_edge_vertices(LocalVector<EdgePoint> &edge_points,
 		while (point->next_point >= point_index) {
 			point_index = point->next_point;
 			EdgePoint *next_point = &edge_points[point->next_point];
+			// Every walk over a chain starts at its first point, so it is kept on a closed curve too,
+			// where it is not a corner.
 			if ((center_points[point->source_index].corner_point) || 
 				(center_points[next_point->source_index].corner_point) || 
-				(point->source_index == next_point->source_index)) {
+				(point->source_index == next_point->source_index) ||
+				(point == &edge_points[j])) {
 				point = next_point;
 				continue;
 			}
@@ -4474,8 +4477,26 @@ void Curve3DMesh::_interleave_edge_vertices(LocalVector<EdgePoint> &edge_points,
 }
 
 void Curve3DMesh::_filter_overlapping_vertices(LocalVector<EdgePoint> &edge_points, LocalVector<CenterPoint> &center_points, int radial_segments) const {
+	// A walk advances once per live point of its chain, a skip passes at most every point, and each
+	// pass removes at least one point, so these bounds are only reached if the links are broken.
+	const int max_steps = edge_points.size();
+	int passes = 0;
+
+	// The live points of each chain on each edge. A chain holds the points whose index is j modulo
+	// radial_segments.
+	LocalVector<int> live_points;
+	live_points.resize(radial_segments * 2);
+	for (int &count : live_points) {
+		count = 0;
+	}
+	for (uint32_t k = 0; k < edge_points.size(); ++k) {
+		if (!edge_points[k].removed) {
+			live_points[(k % radial_segments) * 2 + edge_points[k].edge]++;
+		}
+	}
+
 	bool points_removed = true;
-	while (points_removed) {
+	while (points_removed && passes++ < max_steps) {
 		points_removed = false;
 		for (int j = 0; j < radial_segments; j++) {
 				
@@ -4484,8 +4505,9 @@ void Curve3DMesh::_filter_overlapping_vertices(LocalVector<EdgePoint> &edge_poin
 				EdgePoint *point = &edge_points[point_index];
 				int next_index = point->next_point;
 				EdgePoint *next_point = &edge_points[next_index];
-
-				while (point_index > last_index) {
+				int steps = 0;
+				int skips = 0;
+				while (point_index > last_index && steps < max_steps) {
 					
 					if ((next_index < point_index) && !curve->is_closed()) {
 						break;
@@ -4543,8 +4565,13 @@ void Curve3DMesh::_filter_overlapping_vertices(LocalVector<EdgePoint> &edge_poin
 						point = &edge_points[point_index];
 						next_index = point->next_point;
 						next_point = &edge_points[next_index];
+						steps++;
+						skips = 0;
 					}
 					else {
+						if (++skips > max_steps) {
+							break;
+						}
 						next_index = next_point->next_point;
 						next_point = &edge_points[next_index];
 					}
@@ -4554,11 +4581,17 @@ void Curve3DMesh::_filter_overlapping_vertices(LocalVector<EdgePoint> &edge_poin
 			for (uint32_t k = 0; k < edge_points.size(); ++k) {
 				EdgePoint *point = &edge_points[k];
 				if (point->filter) {
-					if (center_points[point->source_index].corner_point || (point->next_point == point->prev_point)) {
+					// A chain's first point is kept: the walks start there (see _interleave_edge_vertices).
+					// Each chain also keeps a point on each edge, which _generate_triangles needs. An open
+					// curve's end points are corners, but a closed curve may lose a whole overlapping edge.
+					int *edge_live = &live_points[(k % radial_segments) * 2 + point->edge];
+					if (center_points[point->source_index].corner_point || (point->next_point == point->prev_point) ||
+							point->removed || k < (uint32_t)radial_segments || *edge_live <= 1) {
 						point->filter = false;
 					}
 					else {
 						REMOVE_POINT(*point)
+						(*edge_live)--;
 						point->removed = true;
 						point->filter = false;
 						points_removed = true;
@@ -4628,10 +4661,15 @@ void Curve3DMesh::_generate_triangles(LocalVector<EdgePoint> &edge_points, int r
 				int stop_index = point->next_point;
 				const EdgePoint* stop_point = &edge_points[stop_index];
 
-				while(stop_point->edge == point->edge) {
+				// Bounded, so that a chain left with points on one edge only cannot hang.
+				int steps = 0;
+				while(stop_point->edge == point->edge && steps++ < (int)edge_points.size()) {
 					point = stop_point;
 					stop_index = point->next_point;
 					stop_point = &edge_points[stop_index];
+				}
+				if (stop_point->edge == point->edge) {
+					continue;
 				}
 
 				last_edge_idx[point->edge] = point;
