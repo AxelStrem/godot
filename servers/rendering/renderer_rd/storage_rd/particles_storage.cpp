@@ -276,6 +276,9 @@ void ParticlesStorage::_particles_free_data(Particles *particles) {
 		particles->particle_buffer = RID();
 		RD::get_singleton()->free_rid(particles->particle_instance_buffer);
 		particles->particle_instance_buffer = RID();
+		// Freeing the instance buffer also frees the transforms uniform set the renderer cached from it.
+		// Not every caller notifies (a userdata count change, a mode change), so do it here.
+		particles->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_PARTICLES_INSTANCES);
 	}
 
 	particles->userdata_count = 0;
@@ -1432,11 +1435,11 @@ void ParticlesStorage::_particles_update_buffers(Particles *particles) {
 		particles->instance_motion_vectors_current_offset = 0;
 		particles->instance_motion_vectors_previous_offset = 0;
 		particles->instance_motion_vectors_last_change = -1;
+	}
 
-		if (only_instances_changed) {
-			// Notify the renderer the instances uniform must be retrieved again, as it's the only element that has been changed because motion vectors were enabled.
-			particles->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_PARTICLES_INSTANCES);
-		}
+	if (only_instances_changed) {
+		// Notify the renderer the instances uniform must be retrieved again, as it's the only element that has been changed because motion vectors were enabled.
+		particles->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_PARTICLES_INSTANCES);
 	}
 }
 void ParticlesStorage::update_particles() {
