@@ -169,7 +169,7 @@ func _input(event):
         print("port ", event.midi_input, " at ", event.timestamp, " ms: ", event.message)
 ```
 
-This branch also carries **`Curve3DMesh`** (see [Meshes](#curve3dmesh---on-feature-midi-port-identification-origin-in)).
+This branch also carries an older copy of **`Curve3DMesh`**, superseded by its own branch (see [Curve3DMesh](#curve3dmesh---feature-curve3d-mesh-in)).
 The `input_event_cooked.*` and `midi_driver_cooked.*` files at the repository root are the code this
 was ported from; they are not compiled.
 
@@ -313,29 +313,40 @@ mat.set_flag(BaseMaterial3D.FLAG_BILLBOARD_UV, true)
 mat.billboard_width = 0.3
 ```
 
-### Curve3DMesh - on `feature-midi-port-identification` (*origin*, in)
+### Curve3DMesh - `feature-curve3d-mesh` (in)
 
-A `PrimitiveMesh` swept along a `Curve3D`: cables, tentacles, roads, rails. It has no branch of its
-own - it rides on the MIDI branch.
+A `PrimitiveMesh` swept along a `Curve3D`: cables, tentacles, roads, rails - or, with
+`PROFILE_MESH`, a source mesh repeated along the curve and bent by it. It began on the MIDI branch,
+which still carries an older copy; `feature-curve3d-mesh` holds the current code and supersedes it.
 
 | property | type | notes |
 | --- | --- | --- |
 | `curve` | `Curve3D` | The path. |
-| `profile` | `PROFILE_FLAT`, `PROFILE_CROSS`, `PROFILE_TUBE` | Flat ribbon, two crossed ribbons, or a round tube. |
-| `segments` | int ≥ 2 | Vertices around the profile for `CROSS` and `TUBE` (a `FLAT` ribbon ignores it). |
-| `width` | float | Width (diameter for a tube). |
+| `profile` | `PROFILE_FLAT`, `PROFILE_CROSS`, `PROFILE_TUBE`, `PROFILE_MESH` | Flat ribbon, crossed ribbons, a round tube, or `profile_mesh` bent along the curve. |
+| `segments` | int, default 2 | `CROSS`: the number of crossed ribbons (≥ 2). `TUBE`: the number of sides (≥ 3). `FLAT` and `MESH` ignore it. |
+| `width` | float, default 0.5 | Width (diameter for a tube). With `PROFILE_MESH`, the source's scale across the curve: 1.0 keeps its size. |
 | `width_curve` | `Curve` | Width multiplier along the length (0 at the start, 1 at the end). |
-| `tesselation_mode` | `TESSELATION_ADAPTIVE`, `TESSELATION_BAKED`, `TESSELATION_DISABLED` | How the curve is sampled: adaptive (by `tesselation_tolerance`), the curve's own baked points, or only its control points. |
-| `tesselation_tolerance` | float, m | For adaptive tessellation. |
-| `corner_threshold` | float, radians | Angle above which a bend is treated as a corner. |
-| `smooth_shaded_corners` | bool | Smooth normals across corners. |
+| `tesselation_mode` | `TESSELATION_ADAPTIVE`, `TESSELATION_BAKED` (default), `TESSELATION_DISABLED` | How the curve is sampled: adaptive (by `tesselation_tolerance`), the curve's own baked points, or only its control points. |
+| `tesselation_tolerance` | float, default 4.0 | For adaptive tessellation; lower gives more points. |
+| `corner_threshold` | float, radians (the inspector shows degrees), default 30° | Angle above which a bend is treated as a corner. |
+| `smooth_shaded_corners` | bool, default true | Smooth normals across corners; false flat-shades them. |
 | `up_vector` | Vector3 | Which way is "up" for the profile along the curve. |
-| `follow_curve` | bool | Orient the profile by the curve's own tilt instead of `up_vector`. |
-| `extend_edges` | bool | Extend the ends to cover the curve fully. |
+| `follow_curve` | bool, default true | Orient the profile by the curve's own tilt instead of `up_vector`. |
+| `extend_edges` | bool | Extend the ends along the tangent to cover the width (open curves only). |
 | `scale_uv_by_length`, `scale_uv_by_width` | bool | UVs in world units along/across instead of 0-1. |
-| `tile_segment_uv` | bool | Restart UVs on each segment. |
-| `interleave_vertices` | bool | Share vertices between segments to reduce the vertex count. |
-| `filter_overlaps` | bool | Drop segments that fold back over themselves. |
+| `tile_segment_uv` | bool, default true | `CROSS` only: each ribbon gets its own UV region. |
+| `interleave_vertices` | bool | Drop every other vertex on each edge, the edges taking turns: a zigzag strip with about half the vertices. Not for `TUBE`. |
+| `filter_overlaps` | bool | Remove edge vertices that fold back on the inside of tight bends. |
+| `profile_mesh` | `Mesh` | `PROFILE_MESH`: the mesh to repeat. Only surface 0 is used, and it must be triangles. |
+| `profile_mesh_axis` | `PROFILE_MESH_AXIS_X`, `_Y`, `_Z` (default) | `PROFILE_MESH`: the source axis laid along the curve. Of the other two, the next in X, Y, Z order goes across and the last up (default: X across, Y up). |
+| `profile_mesh_tile_length` | float, m, default 0 | `PROFILE_MESH`: the length of one copy; the curve holds `round(length / tile_length)` copies (1 to 1024), stretched to fill it exactly. 0 = the source's own size along the axis. |
+
+With `PROFILE_MESH`, the source's UVs are copied unchanged, so a texture repeats with every copy.
+Its UV2s are kept **only with `add_uv2` on** (otherwise the result has no UV2; with `add_uv2` and a
+source without UV2, every UV2 is (0, 0)), and no lightmap size hint is computed. `extend_edges`,
+`interleave_vertices`, `filter_overlaps`, `segments`, `tile_segment_uv`, `scale_uv_by_length`,
+`scale_uv_by_width`, `corner_threshold` and `smooth_shaded_corners` do not apply to it. Sharp
+corners are not mitred, so the mesh pinches there.
 
 ```gdscript
 var m := Curve3DMesh.new()
@@ -344,6 +355,16 @@ m.profile = Curve3DMesh.PROFILE_TUBE
 m.width = 0.1
 m.segments = 8
 $MeshInstance3D.mesh = m
+
+# A rail: one 2 m piece of track, laid along the path end to end.
+var rail := Curve3DMesh.new()
+rail.curve = $Path3D.curve
+rail.profile = Curve3DMesh.PROFILE_MESH
+rail.profile_mesh = preload("res://track_piece.mesh")
+rail.profile_mesh_axis = Curve3DMesh.PROFILE_MESH_AXIS_Z
+rail.profile_mesh_tile_length = 2.0
+rail.width = 1.0  # keep the piece's own width
+rail.add_uv2 = true  # keep the piece's UV2 for lightmaps
 ```
 
 ### MeshMergeTool - committed directly on `local-development` (in)
