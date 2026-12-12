@@ -1588,6 +1588,12 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
 #endif // DEBUG_ENABLED
 						Callable::CallError ce;
 						Variant::construct(var_type, *dst, const_cast<const Variant **>(&src), 1, ce);
+						if (ce.error != Callable::CallError::CALL_OK) {
+							// Release builds skip the type check above, so an unconvertible value (such as null)
+							// would leave the variable of the wrong type, and typed calls on it would crash.
+							// Construct a base type anyway so type constraints are met.
+							Variant::construct(var_type, *dst, nullptr, 0, ce);
+						}
 					} else {
 #ifdef DEBUG_ENABLED
 						err_text = "Trying to assign value of type '" + Variant::get_type_name(src->get_type()) +
@@ -1794,12 +1800,15 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
 				Callable::CallError err;
 				Variant::construct(to_type, *dst, (const Variant **)&src, 1, err);
 
-#ifdef DEBUG_ENABLED
 				if (err.error != Callable::CallError::CALL_OK) {
+#ifdef DEBUG_ENABLED
 					err_text = "Invalid cast: could not convert value to '" + Variant::get_type_name(to_type) + "'.";
 					OPCODE_BREAK;
-				}
+#else
+					// Construct a base type anyway so the result has the type the compiler assumes.
+					Variant::construct(to_type, *dst, nullptr, 0, err);
 #endif
+				}
 
 				ip += 4;
 			}
