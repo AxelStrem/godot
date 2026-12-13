@@ -391,7 +391,8 @@ void Label3D::_generate_glyph_surfaces(const Glyph &p_glyph, Vector2 &r_offset, 
 			RS::get_singleton()->material_set_param(surf.material, "alpha_antialiasing_edge", alpha_antialiasing_edge);
 			if (msdf) {
 				RS::get_singleton()->material_set_param(surf.material, "msdf_pixel_range", TS->font_get_msdf_pixel_range(p_glyph.font_rid));
-				RS::get_singleton()->material_set_param(surf.material, "msdf_outline_size", p_outline_size);
+				// Convert the outline to MSDF texture pixels, as the 2D canvas does, so it is as thick as a bitmap outline.
+				RS::get_singleton()->material_set_param(surf.material, "msdf_outline_size", (float)p_outline_size * TS->font_get_msdf_size(p_glyph.font_rid) / p_glyph.font_size / 4.0);
 			}
 
 			BaseMaterial3D::Transparency mat_transparency = BaseMaterial3D::Transparency::TRANSPARENCY_ALPHA;
