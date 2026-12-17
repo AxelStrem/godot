@@ -1443,6 +1443,16 @@
 				Sets the value for a space parameter. A list of available parameters is on the [enum SpaceParameter] constants.
 			</description>
 		</method>
+		<method name="space_step">
+			<return type="void" />
+			<param index="0" name="space" type="RID" />
+			<param index="1" name="delta" type="float" />
+			<description>
+				Steps the simulation of the given space once, by [param delta] seconds, right away. The space is stepped whether it is active or not (see [method space_set_active]), and other spaces are not affected. This makes it possible to run a simulation in an inactive space at its own pace, for example to run it to its end within a single frame. Once the method returns, the new state of the space's bodies can be read with [method body_get_state].
+				This method can't be called while the physics server is stepping or flushing queries, for example from [method RigidBody3D._integrate_forces], a force integration callback, or a body or area signal. Use [method Object.call_deferred] in those cases.
+				[b]Note:[/b] Call this method from the main thread. When it is called from another thread, such as a [WorkerThreadPool] task, or when [member ProjectSettings.physics/3d/run_on_separate_thread] is enabled, the step is queued and runs on the physics server's thread in order with other calls to the server, so it can't be used to step spaces in parallel.
+			</description>
+		</method>
 		<method name="sphere_shape_create">
 			<return type="RID" />
 			<description>

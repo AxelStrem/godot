@@ -175,6 +175,25 @@ bool GodotPhysicsServer3D::space_is_active(RID p_space) const {
 	return active_spaces.has(space);
 }
 
+void GodotPhysicsServer3D::space_step(RID p_space, real_t p_delta) {
+	GodotSpace3D *space = space_owner.get_or_null(p_space);
+	ERR_FAIL_NULL(space);
+	ERR_FAIL_COND_MSG(p_delta <= 0, "Step delta must be greater than zero.");
+	// The stepper is shared by all spaces, so a space can't be stepped while another one is.
+	ERR_FAIL_COND_MSG(stepping || flushing_queries || space->is_locked(), "Can't step a space while the physics server is stepping or flushing queries. Use call_deferred() instead.");
+
+	stepping = true;
+
+	_update_shapes();
+	stepper->step(space, p_delta);
+
+	stepping = false;
+
+	flushing_queries = true;
+	space->call_queries();
+	flushing_queries = false;
+}
+
 void GodotPhysicsServer3D::space_set_param(RID p_space, PS3DE::SpaceParameter p_param, real_t p_value) {
 	GodotSpace3D *space = space_owner.get_or_null(p_space);
 	ERR_FAIL_NULL(space);
@@ -1700,12 +1719,14 @@ void GodotPhysicsServer3D::step(real_t p_step) {
 	island_count = 0;
 	active_objects = 0;
 	collision_pairs = 0;
+	stepping = true;
 	for (GodotSpace3D *E : active_spaces) {
 		stepper->step(E, p_step);
 		island_count += E->get_island_count();
 		active_objects += E->get_active_objects();
 		collision_pairs += E->get_collision_pairs();
 	}
+	stepping = false;
 }
 
 void GodotPhysicsServer3D::sync() {

@@ -238,6 +238,14 @@ public:
 	EXBIND2(space_set_active, RID, bool)
 	EXBIND1RC(bool, space_is_active, RID)
 
+	// Optional, so that existing extensions that do not implement it keep working.
+	GDVIRTUAL2(_space_step, RID, real_t)
+	virtual void space_step(RID p_space, real_t p_delta) override {
+		if (!GDVIRTUAL_CALL(_space_step, p_space, p_delta)) {
+			ERR_FAIL_MSG("space_step() is not supported by this physics server.");
+		}
+	}
+
 	EXBIND3(space_set_param, RID, PS3DE::SpaceParameter, real_t)
 	EXBIND2RC(real_t, space_get_param, RID, PS3DE::SpaceParameter)
 

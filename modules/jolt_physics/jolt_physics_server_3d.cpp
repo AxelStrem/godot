@@ -214,6 +214,26 @@ bool JoltPhysicsServer3D::space_is_active(RID p_space) const {
 	return active_spaces.has(space);
 }
 
+void JoltPhysicsServer3D::space_step(RID p_space, real_t p_delta) {
+	JoltSpace3D *space = space_owner.get_or_null(p_space);
+	ERR_FAIL_NULL(space);
+	ERR_FAIL_COND_MSG(p_delta <= 0, "Step delta must be greater than zero.");
+	// The temporary allocator and job system are shared by all spaces, so a space can't be stepped while another one is.
+	ERR_FAIL_COND_MSG(stepping || flushing_queries || space->is_stepping(), "Can't step a space while the physics server is stepping or flushing queries. Use call_deferred() instead.");
+
+	stepping = true;
+
+	job_system->pre_step();
+	space->step((float)p_delta);
+	job_system->post_step();
+
+	stepping = false;
+
+	flushing_queries = true;
+	space->call_queries();
+	flushing_queries = false;
+}
+
 void JoltPhysicsServer3D::space_set_param(RID p_space, PS3DE::SpaceParameter p_param, real_t p_value) {
 	JoltSpace3D *space = space_owner.get_or_null(p_space);
 	ERR_FAIL_NULL(space);
@@ -1645,6 +1665,8 @@ void JoltPhysicsServer3D::step(real_t p_step) {
 		return;
 	}
 
+	stepping = true;
+
 	for (JoltSpace3D *active_space : active_spaces) {
 		job_system->pre_step();
 
@@ -1652,6 +1674,8 @@ void JoltPhysicsServer3D::step(real_t p_step) {
 
 		job_system->post_step();
 	}
+
+	stepping = false;
 }
 
 void JoltPhysicsServer3D::sync() {
