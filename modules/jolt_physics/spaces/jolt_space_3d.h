@@ -87,6 +87,7 @@ class JoltSpace3D {
 
 	bool active = false;
 	bool stepping = false;
+	bool isolated = false;
 
 	void _pre_step(float p_step);
 	void _post_step(float p_step);
@@ -107,12 +108,20 @@ public:
 
 	bool is_stepping() const { return stepping; }
 
+	// An isolated space belongs to a `JoltPhysicsWorld3D` rather than the physics server, and may be used on any thread.
+	bool is_isolated() const { return isolated; }
+	void set_isolated(bool p_isolated) { isolated = p_isolated; }
+
 	double get_param(PS3DE::SpaceParameter p_param) const;
 	void set_param(PS3DE::SpaceParameter p_param, double p_value);
 
 	JPH::PhysicsSystem &get_physics_system() const { return *physics_system; }
 
 	JPH::TempAllocator &get_temp_allocator() const { return *temp_allocator; }
+
+	// Only between steps, for isolated worlds, which can change how many threads they use.
+	void set_job_system(JPH::JobSystem *p_job_system) { job_system = p_job_system; }
+	void set_temp_allocator(JPH::TempAllocator *p_temp_allocator) { temp_allocator = p_temp_allocator; }
 
 	JPH::BodyInterface &get_body_iface();
 	const JPH::BodyInterface &get_body_iface() const;

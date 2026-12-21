@@ -64,7 +64,11 @@ constexpr TValue align_up(TValue p_value, TAlignment p_alignment) {
 } //namespace
 
 JoltTempAllocator::JoltTempAllocator() :
-		capacity((uint64_t)JoltProjectSettings::temp_memory_b),
+		JoltTempAllocator((uint64_t)JoltProjectSettings::temp_memory_b) {
+}
+
+JoltTempAllocator::JoltTempAllocator(uint64_t p_capacity) :
+		capacity(p_capacity),
 		base(static_cast<uint8_t *>(JPH::Allocate((size_t)capacity))) {
 }
 
@@ -89,7 +93,7 @@ void *JoltTempAllocator::Allocate(uint32_t p_size) {
 		WARN_PRINT_ONCE(vformat("Jolt Physics temporary memory allocator exceeded capacity of %d MiB. "
 								"Falling back to slower general-purpose allocator. "
 								"Consider increasing maximum temporary memory in project settings.",
-				JoltProjectSettings::temp_memory_mib));
+				capacity / (1024 * 1024)));
 
 		ptr = JPH::Allocate(p_size);
 	}
