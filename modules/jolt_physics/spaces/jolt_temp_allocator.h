@@ -43,6 +43,7 @@ class JoltTempAllocator final : public JPH::TempAllocator {
 
 public:
 	explicit JoltTempAllocator();
+	explicit JoltTempAllocator(uint64_t p_capacity);
 	virtual ~JoltTempAllocator() override;
 
 	virtual void *Allocate(JPH::uint p_size) override;

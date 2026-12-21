@@ -137,8 +137,8 @@ bool JoltObject3D::can_interact_with(const JoltObject3D &p_other) const {
 String JoltObject3D::to_string() const {
 	static const String fallback_name = "<unknown>";
 
-	if (JoltPhysicsServer3D::get_singleton()->is_on_separate_thread()) {
-		return fallback_name; // Calling `Object::to_string` is not thread-safe.
+	if ((space != nullptr && space->is_isolated()) || JoltPhysicsServer3D::get_singleton() == nullptr || JoltPhysicsServer3D::get_singleton()->is_on_separate_thread()) {
+		return fallback_name; // Calling `Object::to_string` is not thread-safe, and isolated worlds run on any thread.
 	}
 
 	Object *instance = get_instance();

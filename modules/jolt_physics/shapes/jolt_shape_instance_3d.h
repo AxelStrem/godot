@@ -36,6 +36,8 @@
 
 #include <Jolt/Physics/Collision/Shape/Shape.h>
 
+#include <atomic>
+
 class JoltShapedObject3D;
 class JoltShape3D;
 
@@ -59,13 +61,14 @@ class JoltShapeInstance3D {
 		operator JoltShape3D *() const { return shape; }
 	};
 
-	inline static uint32_t next_id = 1;
+	// Atomic, since isolated worlds create shapes on threads of their own.
+	inline static std::atomic<uint32_t> next_id = 1;
 
 	Transform3D transform;
 	Vector3 scale;
 	ShapeReference shape;
 	JPH::ShapeRefC jolt_ref;
-	uint32_t id = next_id++;
+	uint32_t id = next_id.fetch_add(1, std::memory_order_relaxed);
 	bool disabled = false;
 
 public:

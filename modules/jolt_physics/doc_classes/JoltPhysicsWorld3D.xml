@@ -1,0 +1,189 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="JoltPhysicsWorld3D" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A self-contained Jolt Physics simulation that can be built, stepped and read on any thread.
+	</brief_description>
+	<description>
+		A physics space of its own, with its own bodies, shapes, job system and temporary memory, which the [PhysicsServer3D] knows nothing of. It is stepped by the same code as a space of the Jolt Physics server, with the same project settings, so the same bodies, made with the same calls in the same order, come to the same transforms bit for bit. Unlike a server space, it never waits for the main thread or the physics server, so a [WorkerThreadPool] task can build one, step it to the end and read the result while the game goes on, and several worlds can run at once on different threads.
+		Its methods mirror those of [PhysicsServer3D], with integer handles in place of [RID]s: [method shape_create] and [method body_create] return the index of the new shape or body, counted from 0 in the order they were made. A body is simulated once [method body_set_in_space] puts it in the world's space. Gravity and default damping are those of the world's default area, set with [method set_area_param].
+		This class is available whatever 3D physics engine the project uses.
+		[b]Threads:[/b] a world is meant to be used by one thread at a time, which need not be the thread that made it. Every method locks the world, so a call from a second thread waits until the first one's call, a whole [method step] included, has returned. Only [method cancel], [method is_cancelled] and [method get_steps_done] never wait, and are meant to be called from another thread, for a progress display, say, while a step runs. A world may be freed on any thread; when the last reference goes away while it is not stepping, its bodies and shapes are freed at once.
+		[b]Quitting:[/b] the engine waits for running [WorkerThreadPool] tasks before it exits, so a task that is stepping a world delays the exit until its [method step] returns. Call [method cancel] on running worlds when quitting to return early.
+		[codeblock]
+		var world := JoltPhysicsWorld3D.new()
+		world.thread_count = 4
+		world.set_area_param(PhysicsServer3D.AREA_PARAM_GRAVITY, 9.8)
+		world.set_area_param(PhysicsServer3D.AREA_PARAM_GRAVITY_VECTOR, Vector3.DOWN)
+		var floor_shape := world.shape_create(PhysicsServer3D.SHAPE_WORLD_BOUNDARY)
+		world.shape_set_data(floor_shape, Plane(Vector3.UP, 0.0))
+		var floor_body := world.body_create()
+		world.body_set_mode(floor_body, PhysicsServer3D.BODY_MODE_STATIC)
+		world.body_add_shape(floor_body, floor_shape)
+		world.body_set_in_space(floor_body, true)
+		var box_shape := world.shape_create(PhysicsServer3D.SHAPE_BOX)
+		world.shape_set_data(box_shape, Vector3(0.5, 0.5, 0.5))
+		var box := world.body_create()
+		world.body_set_mode(box, PhysicsServer3D.BODY_MODE_RIGID)
+		world.body_add_shape(box, box_shape)
+		world.body_set_state(box, PhysicsServer3D.BODY_STATE_TRANSFORM, Transform3D(Basis(), Vector3(0, 3, 0)))
+		world.body_set_in_space(box, true)
+		# On a worker thread, say: up to 600 steps, fewer once everything sleeps.
+		world.step(1.0 / 120.0, 600)
+		print(world.body_get_state(box, PhysicsServer3D.BODY_STATE_TRANSFORM))
+		[/codeblock]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="body_add_shape">
+			<return type="void" />
+			<param index="0" name="body" type="int" />
+			<param index="1" name="shape" type="int" />
+			<param index="2" name="transform" type="Transform3D" default="Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)" />
+			<param index="3" name="disabled" type="bool" default="false" />
+			<description>
+				Adds a shape of this world to a body, as [method PhysicsServer3D.body_add_shape] does. A shape can be added to several bodies.
+			</description>
+		</method>
+		<method name="body_create">
+			<return type="int" />
+			<description>
+				Makes a body and returns its index. It is not simulated until [method body_set_in_space] puts it in the space. Bodies are given their Jolt IDs as they are put in the space, so make and add them in the same order as with [PhysicsServer3D] to get the same result.
+			</description>
+		</method>
+		<method name="body_get_param" qualifiers="const">
+			<return type="Variant" />
+			<param index="0" name="body" type="int" />
+			<param index="1" name="param" type="int" enum="PhysicsServer3D.BodyParameter" />
+			<description>
+				Returns a body parameter, as [method PhysicsServer3D.body_get_param] does.
+			</description>
+		</method>
+		<method name="body_get_state" qualifiers="const">
+			<return type="Variant" />
+			<param index="0" name="body" type="int" />
+			<param index="1" name="state" type="int" enum="PhysicsServer3D.BodyState" />
+			<description>
+				Returns a body's state, as [method PhysicsServer3D.body_get_state] does: its transform, velocities, or whether it sleeps.
+			</description>
+		</method>
+		<method name="body_set_enable_continuous_collision_detection">
+			<return type="void" />
+			<param index="0" name="body" type="int" />
+			<param index="1" name="enable" type="bool" />
+			<description>
+				Turns continuous collision detection on or off for a body, as [method PhysicsServer3D.body_set_enable_continuous_collision_detection] does.
+			</description>
+		</method>
+		<method name="body_set_in_space">
+			<return type="void" />
+			<param index="0" name="body" type="int" />
+			<param index="1" name="in_space" type="bool" />
+			<description>
+				Puts a body in the world's space, or takes it out, as [method PhysicsServer3D.body_set_space] does with this world's space or an empty [RID].
+			</description>
+		</method>
+		<method name="body_set_mode">
+			<return type="void" />
+			<param index="0" name="body" type="int" />
+			<param index="1" name="mode" type="int" enum="PhysicsServer3D.BodyMode" />
+			<description>
+				Sets a body's mode, as [method PhysicsServer3D.body_set_mode] does.
+			</description>
+		</method>
+		<method name="body_set_param">
+			<return type="void" />
+			<param index="0" name="body" type="int" />
+			<param index="1" name="param" type="int" enum="PhysicsServer3D.BodyParameter" />
+			<param index="2" name="value" type="Variant" />
+			<description>
+				Sets a body parameter, as [method PhysicsServer3D.body_set_param] does: its mass, friction, bounce or damping, say. It may be changed between steps.
+			</description>
+		</method>
+		<method name="body_set_state">
+			<return type="void" />
+			<param index="0" name="body" type="int" />
+			<param index="1" name="state" type="int" enum="PhysicsServer3D.BodyState" />
+			<param index="2" name="value" type="Variant" />
+			<description>
+				Sets a body's state, as [method PhysicsServer3D.body_set_state] does: its transform or velocities, say.
+			</description>
+		</method>
+		<method name="cancel">
+			<return type="void" />
+			<description>
+				Stops the world for good: a [method step] running on another thread returns after the step it is in, and any later [method step] returns 0 at once. Safe to call from any thread, and never waits.
+			</description>
+		</method>
+		<method name="get_area_param" qualifiers="const">
+			<return type="Variant" />
+			<param index="0" name="param" type="int" enum="PhysicsServer3D.AreaParameter" />
+			<description>
+				Returns a parameter of the world's default area, as [method PhysicsServer3D.area_get_param] does for a space.
+			</description>
+		</method>
+		<method name="get_body_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns how many bodies were made with [method body_create].
+			</description>
+		</method>
+		<method name="get_body_transforms" qualifiers="const">
+			<return type="Transform3D[]" />
+			<description>
+				Returns the transform of every body, in the order of their indices.
+			</description>
+		</method>
+		<method name="get_steps_done" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns how many steps the world has run since it was made, the step running now not included. Safe to call from any thread while another one steps the world, and never waits.
+			</description>
+		</method>
+		<method name="is_cancelled" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] once [method cancel] was called. Safe to call from any thread, and never waits.
+			</description>
+		</method>
+		<method name="set_area_param">
+			<return type="void" />
+			<param index="0" name="param" type="int" enum="PhysicsServer3D.AreaParameter" />
+			<param index="1" name="value" type="Variant" />
+			<description>
+				Sets a parameter of the world's default area, as [method PhysicsServer3D.area_set_param] does for a space: its gravity, or its default damping.
+			</description>
+		</method>
+		<method name="shape_create">
+			<return type="int" />
+			<param index="0" name="type" type="int" enum="PhysicsServer3D.ShapeType" />
+			<description>
+				Makes a shape of the given type and returns its index. Its data is set with [method shape_set_data]. [constant PhysicsServer3D.SHAPE_SOFT_BODY] and [constant PhysicsServer3D.SHAPE_CUSTOM] are not supported.
+			</description>
+		</method>
+		<method name="shape_set_data">
+			<return type="void" />
+			<param index="0" name="shape" type="int" />
+			<param index="1" name="data" type="Variant" />
+			<description>
+				Sets a shape's data, as [method PhysicsServer3D.shape_set_data] does: a [Plane] for a world boundary, half extents for a box, points for a convex polygon, and so on.
+			</description>
+		</method>
+		<method name="step">
+			<return type="int" />
+			<param index="0" name="delta" type="float" />
+			<param index="1" name="count" type="int" />
+			<description>
+				Steps the world up to [param count] times by [param delta] seconds on the calling thread, helped by up to [member thread_count] threads in all, and returns how many steps it ran. It ends early once the world has been stepped at least once and every rigid body in its space sleeps, or once [method cancel] is called. Each step is what the Jolt Physics server does to each of its active spaces in a physics frame.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="temp_memory_mib" type="int" setter="set_temp_memory_mib" getter="get_temp_memory_mib" default="16">
+			The temporary memory the world steps with, in MiB, like [member ProjectSettings.physics/jolt_physics_3d/limits/temporary_memory_buffer_size] for the server, but the world's own. When a step needs more, it falls back to slower allocations and warns once. Takes effect at the next [method step].
+		</member>
+		<member name="thread_count" type="int" setter="set_thread_count" getter="get_thread_count" default="1">
+			How many threads a step uses at most, the calling thread included. At [code]1[/code], everything runs on the calling thread. Above it, the world starts [code]thread_count - 1[/code] threads of its own at its next [method step], which sleep between steps and end when the world is freed or the count changes; it never queues work to the [WorkerThreadPool], so it neither waits for the pool nor slows the main physics step that uses it. The number of threads does not change the result.
+		</member>
+	</members>
+</class>
