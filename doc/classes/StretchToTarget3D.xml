@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="StretchToTarget3D" inherits="Node3D" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A node that turns and stretches itself to reach another [Node3D].
+	</brief_description>
+	<description>
+		StretchToTarget3D sets its own [member Node3D.basis] so that the point [code](0, 0, 1)[/code] of its local space is always at the origin of its [member target]. Its position is left alone, and its X and Y axes keep a length of 1. This makes it possible to build pistons, struts, cables and similar rigs from plain nodes, without a [Skeleton3D].
+		The node is updated only when it and its target move relative to each other, not on every frame. Several of these nodes can depend on each other, for example when one targets a child of another; they are all updated together, before anything is drawn.
+		By default, children are stretched along with the node, like the children of any scaled node. Each child can instead keep a fixed distance from one of the ends, see [method set_child_position], keep its own scale, see [method set_child_keep_scale], or both. In the inspector, these settings are in the [b]Children[/b] section of this node. They are stored in the metadata of the child, as [code]stretch_position[/code] and [code]stretch_keep_scale[/code].
+		[b]Note:[/b] The update happens when the [SceneTree] sends its transform notifications. If the target was moved in code and the result is needed at once, call [method force_update].
+		[b]Note:[/b] Physics bodies do not support being scaled. A [CollisionObject3D] under this node should be a child that keeps its scale, or be under one. For an [AnimatableBody3D], also disable [member AnimatableBody3D.sync_to_physics], as with it enabled the body does not follow its parent.
+		[b]Note:[/b] With physics interpolation enabled, the node reaches its target exactly on physics ticks, and approximately on the frames between them.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="force_update">
+			<return type="void" />
+			<description>
+				Updates the node and its children immediately. It is also a way to make the node look for its [member target] again, if the target was added to the scene after this node.
+			</description>
+		</method>
+		<method name="get_child_position" qualifiers="const">
+			<return type="int" enum="StretchToTarget3D.ChildPosition" />
+			<param index="0" name="child" type="Node3D" />
+			<description>
+				Returns how the position of [param child] follows the ends of this node.
+			</description>
+		</method>
+		<method name="is_child_keeping_scale" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="child" type="Node3D" />
+			<description>
+				Returns [code]true[/code] if [param child] is not stretched with this node.
+			</description>
+		</method>
+		<method name="set_child_keep_scale">
+			<return type="void" />
+			<param index="0" name="child" type="Node3D" />
+			<param index="1" name="keep_scale" type="bool" />
+			<description>
+				If [param keep_scale] is [code]true[/code], [param child] turns with this node but is not stretched. This does not affect its position. [param child] must be a child of this node.
+			</description>
+		</method>
+		<method name="set_child_position">
+			<return type="void" />
+			<param index="0" name="child" type="Node3D" />
+			<param index="1" name="position" type="int" enum="StretchToTarget3D.ChildPosition" />
+			<description>
+				Sets how the position of [param child] follows the ends of this node. The child stays where it is until the length of this node changes. [param child] must be a child of this node.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="active" type="bool" setter="set_active" getter="is_active" default="true">
+			If [code]false[/code], the node and its children stay as they are when the target moves.
+		</member>
+		<member name="min_length" type="float" setter="set_min_length" getter="get_min_length" default="0.001">
+			The node does not get shorter than this, even if the target is closer. It is always greater than zero.
+		</member>
+		<member name="target" type="NodePath" setter="set_target" getter="get_target" default="NodePath(&quot;&quot;)">
+			The path to the [Node3D] to reach. It can't be this node or one of its descendants.
+		</member>
+		<member name="up_vector" type="Vector3" setter="set_up_vector" getter="get_up_vector" default="Vector3(0, 1, 0)">
+			The direction, in the space of the parent node, that the local Y axis is turned towards. This decides how the node is rolled around the line to its target. If the target is in this same direction, the node stays close to its current roll.
+		</member>
+	</members>
+	<constants>
+		<constant name="CHILD_POSITION_PROPORTIONAL" value="0" enum="ChildPosition">
+			The child stays at the same fraction of the length.
+		</constant>
+		<constant name="CHILD_POSITION_FROM_START" value="1" enum="ChildPosition">
+			The child stays at a fixed distance from the origin of this node.
+		</constant>
+		<constant name="CHILD_POSITION_FROM_END" value="2" enum="ChildPosition">
+			The child stays at a fixed distance from the target.
+		</constant>
+	</constants>
+</class>
