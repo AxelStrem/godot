@@ -65,6 +65,10 @@ class ClosedMesh : public RefCounted {
 
 	int fallback_cut_count = 0;
 
+	// Makes meshes, which are sound by the way it makes them, without the checks of
+	// `create_from_arrays`.
+	friend class ClosedMeshField;
+
 	// Triangles to make a mesh of, taking from `source` what they carry and the
 	// settings. Vertices are numbered through both arrays.
 	struct Parts {
