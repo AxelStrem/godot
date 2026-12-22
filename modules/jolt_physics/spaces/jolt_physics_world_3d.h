@@ -85,6 +85,7 @@ class JoltPhysicsWorld3D : public RefCounted {
 	JoltBody3D *_get_body(int p_body) const;
 	JoltShape3D *_get_shape(int p_shape) const;
 	void _update_job_system();
+	void _update_temp_allocator();
 	bool _is_settled() const;
 	void _free_jolt_state();
 

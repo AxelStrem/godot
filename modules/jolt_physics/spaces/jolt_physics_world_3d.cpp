@@ -90,7 +90,9 @@ void JoltPhysicsWorld3D::_update_job_system() {
 		job_system_thread_count = thread_count;
 		space->set_job_system(job_system);
 	}
+}
 
+void JoltPhysicsWorld3D::_update_temp_allocator() {
 	if (temp_allocator == nullptr || temp_allocator_mib != temp_memory_mib) {
 		delete temp_allocator;
 		temp_allocator = new JoltTempAllocator((uint64_t)temp_memory_mib * 1024 * 1024);
@@ -344,11 +346,15 @@ int JoltPhysicsWorld3D::step(real_t p_delta, int p_count) {
 	ERR_FAIL_FREED_V(0);
 
 	_update_job_system();
+	_update_temp_allocator();
 
 	int done = 0;
 
 	while (done < p_count && !cancelled.load()) {
-		// Bodies read as asleep until they are first stepped, so a world never stepped is not settled.
+		// Bodies put in the space read as asleep until they are flushed, which the step itself does too
+		// late for the check below.
+		space->flush_pending_objects();
+
 		if (steps_done.load() > 0 && _is_settled()) {
 			break;
 		}
@@ -414,6 +420,8 @@ JoltPhysicsWorld3D::JoltPhysicsWorld3D() :
 	// What `JoltPhysicsServer3D::space_create` does, so that the default area's body is the first
 	// in the space, as it is in a server space, and the bodies after it get the same IDs.
 	space = memnew(JoltSpace3D(nullptr, nullptr));
+	// Needed before the first step, as putting a body of several shapes in the space uses it.
+	_update_temp_allocator();
 	space->set_isolated(true);
 	space->set_rid(_make_rid());
 
