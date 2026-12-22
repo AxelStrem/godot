@@ -257,6 +257,14 @@ private:
 
 	SelfList<Node>::List xform_change_list;
 
+#ifndef _3D_DISABLED
+	// Nodes whose transform follows other nodes, waiting to be resolved.
+	friend class StretchToTarget3D;
+	static constexpr int MAX_TRANSFORM_FOLLOWER_PASSES = 32;
+	SelfList<Node3D>::List transform_follower_list;
+	void _resolve_transform_followers();
+#endif // _3D_DISABLED
+
 #ifdef DEBUG_ENABLED // No live editor in release build.
 	friend class LiveEditor;
 #endif
