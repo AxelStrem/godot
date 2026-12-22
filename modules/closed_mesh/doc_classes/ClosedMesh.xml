@@ -1,0 +1,285 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="ClosedMesh" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A closed triangle mesh of any shape that can be cut by planes and measured, on any thread.
+	</brief_description>
+	<description>
+		The surface of a solid, kept as triangles that leave no gap. Unlike an [ArrayMesh] it is not for drawing but for working on: it is cut with [method split], taken apart with [method separate], and measured with [method get_volume] and the like. The solid can be of any shape, with holes, hollows or several bodies.
+		Each triangle carries a whole number, its [i]kind[/i], and a fixed number of floats, its [i]data[/i]. Both are the caller's to give a meaning. Triangles divided by a cut keep theirs, and the new faces get those given to [method split], so skin can be told from cut faces.
+		[codeblock]
+		enum { SKIN, CUT }
+
+		var potato := ClosedMesh.create_ellipsoid(Vector3(0.1, 0.06, 0.07), 16, 10, SKIN)
+		var halves := potato.split(Plane(Vector3.RIGHT, 0.01), CUT)
+		print(halves[0].get_volume() + halves[1].get_volume())
+
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, halves[0].get_render_arrays())
+		[/codeblock]
+		A mesh may be used from any thread, by one at a time, and any number of meshes can be worked on at once. The same calls give the same result bit for bit, whichever threads they run on.
+		A mesh made with [code]ClosedMesh.new()[/code] is empty.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="convex_decompose" qualifiers="const">
+			<return type="PackedVector3Array[]" />
+			<param index="0" name="settings" type="MeshConvexDecompositionSettings" default="null" />
+			<description>
+				Returns convex shapes that together roughly fill the mesh, each as points for a [ConvexPolygonShape3D]. Without [param settings], up to 16 shapes are made with a [member MeshConvexDecompositionSettings.max_concavity] of [code]0.01[/code], as the defaults of [MeshConvexDecompositionSettings] never give more than one.
+				This works on a grid of voxels, so the shapes only come near the surface, and it takes tens to hundreds of milliseconds. For a mesh that [method is_convex], use [method get_convex_hull].
+				[b]Note:[/b] Needs the [code]vhacd[/code] module, which is not there in builds without 3D physics.
+			</description>
+		</method>
+		<method name="copy" qualifiers="const">
+			<return type="ClosedMesh" />
+			<description>
+				Returns a mesh of its own with the same contents. The arrays are shared until one of the two changes, so this costs next to nothing.
+			</description>
+		</method>
+		<method name="create_box" qualifiers="static">
+			<return type="ClosedMesh" />
+			<param index="0" name="size" type="Vector3" />
+			<param index="1" name="kind" type="int" default="0" />
+			<param index="2" name="data" type="PackedFloat32Array" default="PackedFloat32Array()" />
+			<description>
+				Returns a box centered on the origin. All its triangles get the kind [param kind] and the data [param data].
+			</description>
+		</method>
+		<method name="create_cylinder" qualifiers="static">
+			<return type="ClosedMesh" />
+			<param index="0" name="diameter" type="float" />
+			<param index="1" name="height" type="float" />
+			<param index="2" name="segments" type="int" default="32" />
+			<param index="3" name="kind" type="int" default="0" />
+			<param index="4" name="data" type="PackedFloat32Array" default="PackedFloat32Array()" />
+			<description>
+				Returns an upright prism of [param segments] sides standing for a cylinder, centered on the origin. Its height is exact, and it is widened so that its volume is the true cylinder's.
+			</description>
+		</method>
+		<method name="create_ellipsoid" qualifiers="static">
+			<return type="ClosedMesh" />
+			<param index="0" name="size" type="Vector3" />
+			<param index="1" name="segments" type="int" default="16" />
+			<param index="2" name="rings" type="int" default="10" />
+			<param index="3" name="kind" type="int" default="0" />
+			<param index="4" name="data" type="PackedFloat32Array" default="PackedFloat32Array()" />
+			<description>
+				Returns an ellipsoid of flat faces centered on the origin, with its poles on the Y axis. It is scaled up so that its volume is the true ellipsoid's, whatever [param segments] and [param rings] are.
+			</description>
+		</method>
+		<method name="create_from_arrays" qualifiers="static">
+			<return type="ClosedMesh" />
+			<param index="0" name="vertices" type="PackedVector3Array" />
+			<param index="1" name="triangles" type="PackedInt32Array" />
+			<param index="2" name="kinds" type="PackedInt32Array" default="PackedInt32Array()" />
+			<param index="3" name="data" type="PackedFloat32Array" default="PackedFloat32Array()" />
+			<description>
+				Returns a mesh of the given triangles, or [code]null[/code] with an error saying why if they do not enclose a volume.
+				[param triangles] holds three indices into [param vertices] for each triangle, counter-clockwise as seen from outside, which is the opposite of what [ArrayMesh] takes. Triangles that meet have to share their vertices. Vertices that no triangle uses are left out.
+				[param kinds] holds one number for each triangle, or is empty for all [code]0[/code]. [param data] holds the same number of floats for each triangle, one triangle after another, or is empty for none.
+				Whether the surface passes through itself is not checked.
+			</description>
+		</method>
+		<method name="from_bytes" qualifiers="static">
+			<return type="ClosedMesh" />
+			<param index="0" name="bytes" type="PackedByteArray" />
+			<description>
+				Returns the mesh written by [method to_bytes], or [code]null[/code] with an error if the bytes are damaged or from another version of the format.
+			</description>
+		</method>
+		<method name="get_aabb" qualifiers="const">
+			<return type="AABB" />
+			<description>
+				Returns the bounding box.
+			</description>
+		</method>
+		<method name="get_centroid" qualifiers="const">
+			<return type="Vector3" />
+			<description>
+				Returns the center of mass of the solid, taken as equally dense throughout.
+			</description>
+		</method>
+		<method name="get_convex_hull" qualifiers="const">
+			<return type="PackedVector3Array" />
+			<description>
+				Returns the corners of the smallest convex shape round the mesh, as points for a [ConvexPolygonShape3D].
+			</description>
+		</method>
+		<method name="get_extent" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="direction" type="Vector3" />
+			<description>
+				Returns how far the mesh spreads along [param direction], which has to be a unit vector.
+			</description>
+		</method>
+		<method name="get_fallback_cut_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns how many of the cuts this mesh came from had to be done a slower way, as happens when the solid touches the plane along an edge from both sides. It is there for tests, and not kept by [method to_bytes].
+			</description>
+		</method>
+		<method name="get_render_arrays" qualifiers="const">
+			<return type="Array" />
+			<description>
+				Returns arrays for [method ArrayMesh.add_surface_from_arrays] with [constant Mesh.PRIMITIVE_TRIANGLES], holding vertices and flat normals. No vertices are shared: triangle [code]i[/code] has the vertices from [code]i * 3[/code] on, so that arrays with colors by kind or data can be added. They are in the engine's clockwise order.
+			</description>
+		</method>
+		<method name="get_second_moment" qualifiers="const">
+			<return type="PackedFloat64Array" />
+			<param index="0" name="origin" type="Vector3" default="Vector3(0, 0, 0)" />
+			<description>
+				Returns the integrals of [code]x * x[/code], [code]y * y[/code], [code]z * z[/code], [code]x * y[/code], [code]x * z[/code] and [code]y * z[/code] over the solid, in this order, measured from [param origin].
+			</description>
+		</method>
+		<method name="get_surface_area" qualifiers="const">
+			<return type="float" />
+			<description>
+				Returns the area of the whole surface.
+			</description>
+		</method>
+		<method name="get_triangle_areas" qualifiers="const">
+			<return type="PackedFloat64Array" />
+			<description>
+				Returns the area of each triangle.
+			</description>
+		</method>
+		<method name="get_triangle_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of triangles.
+			</description>
+		</method>
+		<method name="get_triangle_data" qualifiers="const">
+			<return type="PackedFloat32Array" />
+			<description>
+				Returns the data of all triangles, [method get_triangle_data_size] floats for each.
+			</description>
+		</method>
+		<method name="get_triangle_data_size" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns how many floats each triangle carries.
+			</description>
+		</method>
+		<method name="get_triangle_kinds" qualifiers="const">
+			<return type="PackedInt32Array" />
+			<description>
+				Returns the kind of each triangle.
+			</description>
+		</method>
+		<method name="get_triangle_normals" qualifiers="const">
+			<return type="PackedVector3Array" />
+			<description>
+				Returns the outward normal of each triangle. That of a triangle without area is zero.
+			</description>
+		</method>
+		<method name="get_triangles" qualifiers="const">
+			<return type="PackedInt32Array" />
+			<description>
+				Returns three indices into [method get_vertices] for each triangle, counter-clockwise as seen from outside.
+			</description>
+		</method>
+		<method name="get_vertex_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of vertices.
+			</description>
+		</method>
+		<method name="get_vertices" qualifiers="const">
+			<return type="PackedVector3Array" />
+			<description>
+				Returns the vertices.
+				[b]Note:[/b] They are kept in double precision and returned in the precision of [Vector3]. To save a mesh exactly, use [method to_bytes].
+			</description>
+		</method>
+		<method name="get_volume" qualifiers="const">
+			<return type="float" />
+			<description>
+				Returns the volume enclosed.
+			</description>
+		</method>
+		<method name="is_convex" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="tolerance" type="float" default="1e-06" />
+			<description>
+				Returns [code]true[/code] if the mesh is a single convex body, or differs from its convex hull by no more than a layer of the thickness [param tolerance].
+			</description>
+		</method>
+		<method name="refine">
+			<return type="void" />
+			<param index="0" name="length" type="float" />
+			<description>
+				Divides triangles until no edge is longer than [param length], without changing the shape. Kinds and data go to the parts of each triangle. Use this before moving vertices with [method set_vertices], or again after a cut, which leaves long triangles in flat faces.
+			</description>
+		</method>
+		<method name="separate" qualifiers="const">
+			<return type="ClosedMesh[]" />
+			<description>
+				Returns the bodies the mesh consists of, in a fixed order. A cut through a bent shape can leave several in one half. Bodies that only touch in a point are apart, and a hollow stays with the body it is in.
+			</description>
+		</method>
+		<method name="set_triangle_data">
+			<return type="void" />
+			<param index="0" name="data" type="PackedFloat32Array" />
+			<description>
+				Sets the data of all triangles. The size of [param data] has to be a multiple of the number of triangles, and sets how many floats each carries.
+			</description>
+		</method>
+		<method name="set_triangle_kinds">
+			<return type="void" />
+			<param index="0" name="kinds" type="PackedInt32Array" />
+			<description>
+				Sets the kind of each triangle.
+			</description>
+		</method>
+		<method name="set_vertices">
+			<return type="void" />
+			<param index="0" name="vertices" type="PackedVector3Array" />
+			<description>
+				Moves the vertices. There have to be as many as before. Whether the surface then passes through itself is not checked.
+			</description>
+		</method>
+		<method name="simplify">
+			<return type="void" />
+			<param index="0" name="tolerance" type="float" default="0.0" />
+			<description>
+				Removes vertices that are not needed for the shape, moving the surface by no more than [param tolerance]. With [code]0[/code], only vertices within flat faces and on straight edges go. Edges between triangles of different kind or data are kept.
+				There is no need for this after [method split], which does not leave such vertices behind.
+			</description>
+		</method>
+		<method name="split" qualifiers="const">
+			<return type="ClosedMesh[]" />
+			<param index="0" name="plane" type="Plane" />
+			<param index="1" name="cut_kind" type="int" default="0" />
+			<param index="2" name="cut_data" type="PackedFloat32Array" default="PackedFloat32Array()" />
+			<description>
+				Splits the mesh by [param plane] and returns two meshes: the part below the plane, and the part above it, which its normal points to. A side that holds less than [member min_volume] is [code]null[/code]. This mesh stays as it is.
+				Divided triangles keep their kind and data. The faces the cut makes get the kind [param cut_kind] and the data [param cut_data], which has to hold [method get_triangle_data_size] floats, or is empty for zeros.
+				Triangles that lie in one plane and have the same kind and data are divided as one face, so a mesh does not grow with each cut.
+			</description>
+		</method>
+		<method name="to_bytes" qualifiers="const">
+			<return type="PackedByteArray" />
+			<description>
+				Returns the whole mesh as bytes, exactly: the mesh [method from_bytes] makes of them gives the same results, bit for bit, in every operation.
+			</description>
+		</method>
+		<method name="transform">
+			<return type="void" />
+			<param index="0" name="transform" type="Transform3D" />
+			<description>
+				Moves the mesh by [param transform], which may scale and mirror it, but not flatten it.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="min_volume" type="float" setter="set_min_volume" getter="get_min_volume" default="1e-12">
+			A side of a cut with less volume than this is dropped. Meshes made from this one take it over.
+		</member>
+		<member name="snap_distance" type="float" setter="set_snap_distance" getter="get_snap_distance" default="1e-07">
+			Vertices no further from the plane of a cut than this are taken as on it, so that a cut along a face or through a corner leaves no slivers. Meshes made from this one take it over.
+			The default is meant for objects of centimeters to meters.
+		</member>
+	</members>
+</class>

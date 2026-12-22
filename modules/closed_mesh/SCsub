@@ -1,0 +1,13 @@
+#!/usr/bin/env python
+from misc.utility.scons_hints import *
+
+Import("env")
+Import("env_modules")
+
+env_closed_mesh = env_modules.Clone()
+
+# Manifold itself is compiled by the csg module. Its headers have to be read
+# with the same setting it is compiled with there.
+env_closed_mesh.Append(CPPDEFINES=[("MANIFOLD_PAR", -1)])
+env_closed_mesh.Prepend(CPPPATH=["#thirdparty/manifold/include"])
+env_closed_mesh.add_source_files(env.modules_sources, "*.cpp")
