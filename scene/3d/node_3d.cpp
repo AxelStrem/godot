@@ -103,6 +103,25 @@ void Node3D::_update_rotation_and_scale() const {
 	_clear_dirty_bits(DIRTY_EULER_ROTATION_AND_SCALE);
 }
 
+void Node3D::_notify_transform_observers() {
+	for (const ObjectID &id : data.transform_observers) {
+		Node3D *observer = ObjectDB::get_instance<Node3D>(id);
+		if (observer) {
+			observer->_observed_transform_changed();
+		}
+	}
+}
+
+void Node3D::add_transform_observer(ObjectID p_observer) {
+	if (!data.transform_observers.has(p_observer)) {
+		data.transform_observers.push_back(p_observer);
+	}
+}
+
+void Node3D::remove_transform_observer(ObjectID p_observer) {
+	data.transform_observers.erase(p_observer);
+}
+
 void Node3D::_propagate_transform_changed_deferred() {
 	if (is_inside_tree() && !xform_change.in_list()) {
 		get_tree()->xform_change_list.add(&xform_change);
@@ -137,6 +156,10 @@ void Node3D::_propagate_transform_changed(Node3D *p_origin) {
 		}
 	}
 	_set_dirty_bits(DIRTY_GLOBAL_TRANSFORM | DIRTY_GLOBAL_INTERPOLATED_TRANSFORM);
+
+	if (unlikely(!data.transform_observers.is_empty())) {
+		_notify_transform_observers();
+	}
 }
 
 void Node3D::_notification(int p_what) {
@@ -179,6 +202,7 @@ void Node3D::_notification(int p_what) {
 
 			_set_dirty_bits(DIRTY_GLOBAL_TRANSFORM | DIRTY_GLOBAL_INTERPOLATED_TRANSFORM); // Global is always dirty upon entering a scene.
 			_notify_dirty();
+			_notify_transform_observers();
 
 			notification(NOTIFICATION_ENTER_WORLD);
 			_update_visibility_parent(true);
@@ -210,6 +234,8 @@ void Node3D::_notification(int p_what) {
 			if (is_inside_tree()) {
 				get_tree()->get_scene_tree_fti().node_3d_notify_delete(this);
 			}
+
+			_notify_transform_observers();
 
 			notification(NOTIFICATION_EXIT_WORLD, true);
 			if (xform_change.in_list()) {

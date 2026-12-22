@@ -198,8 +198,43 @@ void SceneTree::remove_from_group(const StringName &p_group, Node *p_node) {
 	}
 }
 
+#ifndef _3D_DISABLED
+void SceneTree::_resolve_transform_followers() {
+	// Resolving a node can move what another one follows, so go on until nothing is left waiting.
+	// Nodes that follow each other in a circle may never settle: the passes are limited, and the rest waits for the next flush.
+	LocalVector<ObjectID> pass;
+	for (int i = 0; i < MAX_TRANSFORM_FOLLOWER_PASSES; i++) {
+		pass.clear();
+		while (SelfList<Node3D> *n = transform_follower_list.first()) {
+			pass.push_back(n->self()->get_instance_id());
+			transform_follower_list.remove(n);
+		}
+		if (pass.is_empty()) {
+			return;
+		}
+		for (const ObjectID &id : pass) {
+			// A script reacting to a change made here may have freed the node.
+			Node3D *follower = ObjectDB::get_instance<Node3D>(id);
+			if (follower) {
+				follower->resolve_observed_transforms();
+			}
+		}
+	}
+
+	if (transform_follower_list.first()) {
+		WARN_PRINT_ONCE(vformat("Nodes that follow the transforms of others did not settle after %d passes, for example \"%s\". They probably follow each other in a circle.", MAX_TRANSFORM_FOLLOWER_PASSES, String(transform_follower_list.first()->self()->get_path())));
+	}
+}
+#endif // _3D_DISABLED
+
 void SceneTree::flush_transform_notifications() {
 	_THREAD_SAFE_METHOD_
+
+#ifndef _3D_DISABLED
+	if (unlikely(transform_follower_list.first())) {
+		_resolve_transform_followers();
+	}
+#endif // _3D_DISABLED
 
 	SelfList<Node> *n = xform_change_list.first();
 	while (n) {

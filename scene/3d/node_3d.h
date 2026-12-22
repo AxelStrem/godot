@@ -162,6 +162,10 @@ private:
 
 		ClientPhysicsInterpolationData *client_physics_interpolation_data = nullptr;
 
+		// Nodes told whenever this node's global transform may have changed, or it enters or exits the tree.
+		// Kept as IDs, so an observer that is freed cannot leave a dangling pointer behind.
+		LocalVector<ObjectID> transform_observers;
+
 #ifdef TOOLS_ENABLED
 		Vector<Ref<Node3DGizmo>> gizmos;
 		bool gizmos_requested : 1;
@@ -192,8 +196,13 @@ private:
 	void _propagate_visibility_parent();
 	void _update_visibility_parent(bool p_update_root);
 	void _propagate_transform_changed_deferred();
+	void _notify_transform_observers();
 
 protected:
+	// Called on an observer when a node it observes may have moved. It can come from a processing thread and
+	// in the middle of propagation, so it should only queue the node in SceneTree::transform_follower_list.
+	virtual void _observed_transform_changed() {}
+
 	_FORCE_INLINE_ void set_ignore_transform_notification(bool p_ignore) { data.ignore_notification = p_ignore; }
 
 	_FORCE_INLINE_ void _update_local_transform() const;
@@ -242,6 +251,13 @@ public:
 		NOTIFICATION_VISIBILITY_CHANGED = 43,
 		NOTIFICATION_LOCAL_TRANSFORM_CHANGED = 44,
 	};
+
+	// The observer's _observed_transform_changed() is called when this node may have moved.
+	void add_transform_observer(ObjectID p_observer);
+	void remove_transform_observer(ObjectID p_observer);
+
+	// Called by SceneTree for queued observers, before it sends the transform notifications.
+	virtual void resolve_observed_transforms() {}
 
 	Node3D *get_parent_node_3d() const;
 
