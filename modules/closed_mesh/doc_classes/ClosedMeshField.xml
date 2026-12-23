@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="ClosedMeshField" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A solid made of segments that flow into each other, or of samples on a grid, to make a [ClosedMesh] of.
+	</brief_description>
+	<description>
+		A solid without a mesh: at any point it can tell how far the surface is, and which way it faces. [method create_mesh] makes a [ClosedMesh] of it, which is always closed and so can be cut with [method ClosedMesh.split].
+		A [ClosedMesh] keeps nothing at its vertices. Smooth normals and the weights that tie a skin to a skeleton come from the field, at any time and for any points, so that they are as good for the pieces of a cut mesh as for the whole.
+		[codeblock]
+		const CUT = 1000
+
+		# A body, and a leg that flows into it.
+		var starts := PackedVector3Array([Vector3(-0.5, 0, 0), Vector3(0.3, 0, 0)])
+		var ends := PackedVector3Array([Vector3(0.5, 0, 0), Vector3(0.4, -0.6, 0)])
+		var radii := PackedFloat32Array([0.2, 0.15, 0.08, 0.05]) # Two for each segment.
+		var blends := PackedFloat32Array([0.1, 0.1])
+		var field := ClosedMeshField.create_from_segments(starts, ends, radii, blends)
+
+		var skin := field.create_mesh(0.02)
+		var halves := skin.split(Plane(Vector3.RIGHT, 0.1), CUT)
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, field.get_render_arrays(halves[0], [CUT]))
+		[/codeblock]
+		A field never changes once it is made, so any number of threads can use one at the same time. The same calls give the same result bit for bit, whichever threads they run on.
+		A field made with [code]ClosedMeshField.new()[/code] is empty, and of no use.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="create_from_grid" qualifiers="static">
+			<return type="ClosedMeshField" />
+			<param index="0" name="samples" type="PackedFloat32Array" />
+			<param index="1" name="dimensions" type="Vector3i" />
+			<param index="2" name="cell_size" type="float" />
+			<param index="3" name="level" type="float" default="0.0" />
+			<description>
+				Returns a field given by samples on a grid, [param cell_size] apart. It is solid where they are above [param level]. Returns [code]null[/code] with an error saying why if the arguments do not fit together.
+				[param dimensions] is the number of samples along each axis, at least 2. The sample at [code]x, y, z[/code] has the index [code]x + dimensions.x * (y + dimensions.y * z)[/code] and lies at [code]Vector3(x, y, z) * cell_size[/code].
+				All beyond the grid is outside, so a solid that reaches its border is closed there by a flat wall.
+			</description>
+		</method>
+		<method name="create_from_segments" qualifiers="static">
+			<return type="ClosedMeshField" />
+			<param index="0" name="starts" type="PackedVector3Array" />
+			<param index="1" name="ends" type="PackedVector3Array" />
+			<param index="2" name="radii" type="PackedFloat32Array" />
+			<param index="3" name="blends" type="PackedFloat32Array" default="PackedFloat32Array()" />
+			<param index="4" name="ids" type="PackedInt32Array" default="PackedInt32Array()" />
+			<param index="5" name="flatness" type="PackedFloat32Array" default="PackedFloat32Array()" />
+			<param index="6" name="flat_directions" type="PackedVector3Array" default="PackedVector3Array()" />
+			<param index="7" name="radius_positions" type="PackedFloat32Array" default="PackedFloat32Array()" />
+			<description>
+				Returns a field made of segments with rounded ends, each from one of [param starts] to one of [param ends]. A segment without a length is a ball. Returns [code]null[/code] with an error saying why if the arguments do not fit together.
+				[param radii] holds the same number of radii for every segment, one segment after another. They are spread evenly along it, with straight sides in between. [param radius_positions] puts them elsewhere: one for each radius, going up from [code]0[/code] at the start to [code]1[/code] at the end. A segment that needs fewer than the others can repeat its last one.
+				[param blends] holds one distance for each segment, and is [code]0[/code] when empty. Surfaces nearer to each other than the smaller of their two distances flow together, and bulge out a little there. This goes by distance alone, so two limbs that pass close to each other flow together too.
+				[param ids] holds one number for each segment, which triangles and weights refer to it by. When empty, it is the number of the segment, from [code]0[/code]. Several segments can have the same.
+				[param flatness] holds one value for each segment, above [code]0[/code] and at most [code]1[/code], and is [code]1[/code] when empty. The cross-section is an ellipse, and this is its thickness along [param flat_directions] as a part of its width.
+			</description>
+		</method>
+		<method name="create_mesh" qualifiers="const">
+			<return type="ClosedMesh" />
+			<param index="0" name="cell_size" type="float" default="0.0" />
+			<description>
+				Returns the surface of the solid as a mesh, or [code]null[/code] with an error if there is none. The kind of each triangle is the id of the nearest segment, or [code]0[/code] for a grid.
+				[param cell_size] is about the length of the edges. A field made of segments needs one. A field made of a grid has the cells of the grid, and takes none.
+				Halving the cell size makes about four times as many triangles. Details smaller than a cell are lost, but segments are not: any part of one thinner than about 1.7 cells is meshed that thick, so that leaves and tips stay whole. Take smaller cells where that is too thick.
+			</description>
+		</method>
+		<method name="get_distances" qualifiers="const">
+			<return type="PackedFloat64Array" />
+			<param index="0" name="points" type="PackedVector3Array" />
+			<description>
+				Returns about how far each point is from the surface, below zero inside. It is exact on the surface, and further off only a measure.
+				For a field made of a grid, this is how far the density is below the level, in the units of the samples. Outside the grid the distance to it is added.
+			</description>
+		</method>
+		<method name="get_normals" qualifiers="const">
+			<return type="PackedVector3Array" />
+			<param index="0" name="points" type="PackedVector3Array" />
+			<description>
+				Returns the way out of the solid at each point, as a unit vector. On the surface this is its normal.
+			</description>
+		</method>
+		<method name="get_render_arrays" qualifiers="const">
+			<return type="Array" />
+			<param index="0" name="mesh" type="ClosedMesh" />
+			<param index="1" name="flat_kinds" type="PackedInt32Array" default="PackedInt32Array()" />
+			<param index="2" name="weight_count" type="int" default="0" />
+			<description>
+				Returns arrays for [method ArrayMesh.add_surface_from_arrays] with smooth normals from this field. [param mesh] is one made by [method create_mesh] or a piece of it, and must not have been moved since.
+				Triangles of the kinds in [param flat_kinds] get flat normals and vertices of their own. These are for cut faces, of which the field knows nothing.
+				With a [param weight_count] of [code]4[/code] or [code]8[/code], each vertex also gets the ids of its nearest segments as [constant Mesh.ARRAY_BONES] and their weights as [constant Mesh.ARRAY_WEIGHTS], as [method get_weights] gives them. No id may be below zero then. With [code]8[/code], the surface has to be added with [constant Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS].
+				The order of the triangles is that of [method ClosedMesh.get_triangles].
+			</description>
+		</method>
+		<method name="get_weights" qualifiers="const">
+			<return type="Dictionary" />
+			<param index="0" name="points" type="PackedVector3Array" />
+			<param index="1" name="count" type="int" default="4" />
+			<description>
+				Returns the ids of the segments nearest to each point and how much each counts there, for tying a skin to a skeleton. The dictionary has a [PackedInt32Array] [code]ids[/code] and a [PackedFloat32Array] [code]weights[/code], both with [param count] values for each point, the greatest weight first. The weights of a point add up to [code]1[/code]. Where fewer segments are near, the rest are [code]0[/code].
+				The change from one segment to the next is about as long as they are thick, and longer the more they blend.
+				For a field made of a grid, all points belong to the id [code]0[/code].
+			</description>
+		</method>
+	</methods>
+</class>

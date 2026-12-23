@@ -10,4 +10,11 @@ env_closed_mesh = env_modules.Clone()
 # with the same setting it is compiled with there.
 env_closed_mesh.Append(CPPDEFINES=[("MANIFOLD_PAR", -1)])
 env_closed_mesh.Prepend(CPPPATH=["#thirdparty/manifold/include"])
+if env.msvc and "/fp:strict" in env_closed_mesh["CCFLAGS"]:
+    # Strict floating point keeps MSVC from vectorizing the sampling of a field.
+    # The numbers are the same without it; only floating point exceptions and
+    # changes of the rounding mode are no longer heeded.
+    env_closed_mesh["CCFLAGS"].remove("/fp:strict")
+    env_closed_mesh.Append(CCFLAGS=["/fp:precise"])
+
 env_closed_mesh.add_source_files(env.modules_sources, "*.cpp")
