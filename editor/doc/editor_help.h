@@ -189,6 +189,8 @@ class EditorHelp : public VBoxContainer {
 
 	void _toggle_files_pressed();
 
+	// Calls deferred by the threads below can outlive the editor, so they must do nothing once this is set.
+	inline static bool _cleaned_up = false;
 	inline static int doc_generation_count = 0;
 	inline static String doc_version_hash;
 	inline static Thread worker_thread;
