@@ -30,7 +30,6 @@
 
 #include "audio_effect_compressor.h"
 
-#include "core/config/engine.h"
 #include "core/object/class_db.h"
 #include "servers/audio/audio_server.h"
 
@@ -49,17 +48,17 @@ void AudioEffectCompressorInstance::process(const AudioFrame *p_src_frames, Audi
 	float threshold = Math::db_to_linear(base->threshold);
 	float sample_rate = AudioServer::get_singleton()->get_mix_rate();
 
-	float ratatcoef = std::exp(-1 / (0.00001f * sample_rate));
-	float ratrelcoef = std::exp(-1 / (0.5f * sample_rate));
+	float ratatcoef = Math::exp(-1 / (0.00001f * sample_rate));
+	float ratrelcoef = Math::exp(-1 / (0.5f * sample_rate));
 	float attime = base->attack_us / 1000000.0;
 	float reltime = base->release_ms / 1000.0;
-	float atcoef = std::exp(-1 / (attime * sample_rate));
-	float relcoef = std::exp(-1 / (reltime * sample_rate));
+	float atcoef = Math::exp(-1 / (attime * sample_rate));
+	float relcoef = Math::exp(-1 / (reltime * sample_rate));
 
 	float makeup = Math::db_to_linear(base->gain);
 
 	float mix = base->mix;
-	float gr_meter_decay = std::exp(1 / (1 * sample_rate));
+	float gr_meter_decay = Math::exp(1 / (1 * sample_rate));
 
 	// Upward compression parameters.
 	float upward_threshold_db = base->upward_threshold_db;
@@ -285,21 +284,6 @@ float AudioEffectCompressor::get_upward_release_ms() const {
 	return upward_release_ms;
 }
 
-void AudioEffectCompressor::_validate_property(PropertyInfo &p_property) const {
-	if (!Engine::get_singleton()->is_editor_hint()) {
-		return;
-	}
-	if (p_property.name == "sidechain") {
-		String buses = "";
-		for (int i = 0; i < AudioServer::get_singleton()->get_bus_count(); i++) {
-			buses += ",";
-			buses += AudioServer::get_singleton()->get_bus_name(i);
-		}
-
-		p_property.hint_string = buses;
-	}
-}
-
 void AudioEffectCompressor::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_threshold", "threshold"), &AudioEffectCompressor::set_threshold);
 	ClassDB::bind_method(D_METHOD("get_threshold"), &AudioEffectCompressor::get_threshold);
@@ -340,7 +324,7 @@ void AudioEffectCompressor::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "attack_us", PROPERTY_HINT_RANGE, U"20,2000,1,suffix:\u00B5s"), "set_attack_us", "get_attack_us");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "release_ms", PROPERTY_HINT_RANGE, "20,2000,1,suffix:ms"), "set_release_ms", "get_release_ms");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "mix", PROPERTY_HINT_RANGE, "0,1,0.01"), "set_mix", "get_mix");
-	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "sidechain", PROPERTY_HINT_ENUM), "set_sidechain", "get_sidechain");
+	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "sidechain", PROPERTY_HINT_AUDIO_BUS), "set_sidechain", "get_sidechain");
 
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "upward_threshold_db", PROPERTY_HINT_RANGE, "-200,0,0.1"), "set_upward_threshold_db", "get_upward_threshold_db");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "upward_ratio", PROPERTY_HINT_RANGE, "1,48,0.1"), "set_upward_ratio", "get_upward_ratio");

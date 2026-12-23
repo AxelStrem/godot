@@ -46,6 +46,7 @@ enum SceneInstantiationPlanNodeOrigin {
 
 class SceneState : public RefCounted {
 	GDCLASS(SceneState, RefCounted);
+	friend class PackedScene;
 	friend class SceneInstantiationPlan;
 
 	Vector<StringName> names;
@@ -162,8 +163,8 @@ public:
 	};
 
 private:
-	Node *_instantiate_legacy(GenEditState p_edit_state) const;
-	Node *_instantiate_runtime_plan(GenEditState p_edit_state) const;
+	Node *_instantiate_legacy(GenEditState p_edit_state, LocalVector<DeferredNodePathProperties> *r_parent_deferred_node_paths) const;
+	Node *_instantiate_runtime_plan(GenEditState p_edit_state, LocalVector<DeferredNodePathProperties> *r_parent_deferred_node_paths) const;
 	Ref<SceneInstantiationPlan> _build_runtime_plan() const;
 	const RuntimePlanSourceStateCache *_get_runtime_plan_source_state_cache(const Ref<SceneState> &p_source_state, HashMap<const SceneState *, RuntimePlanSourceStateCache> &r_source_state_caches) const;
 	NodePath _get_runtime_plan_node_path(const Ref<SceneState> &p_source_state, int p_source_node_idx, HashMap<const SceneState *, RuntimePlanSourceStateCache> &r_source_state_caches, bool p_for_parent = false) const;
@@ -217,6 +218,10 @@ public:
 	bool can_instantiate() const;
 	Node *instantiate(GenEditState p_edit_state) const;
 
+private:
+	Node *_instantiate(GenEditState p_edit_state, LocalVector<DeferredNodePathProperties> *r_parent_deferred_node_paths) const;
+
+public:
 	Array setup_resources_in_array(Array &array_to_scan, const SceneState::NodeData &n, HashMap<Node *, HashMap<Ref<Resource>, Ref<Resource>>> &p_resources_local_to_scenes, Node *node, const StringName sname, int i, Node **ret_nodes, SceneState::GenEditState p_edit_state) const;
 	Dictionary setup_resources_in_dictionary(Dictionary &p_dictionary_to_scan, const SceneState::NodeData &p_n, HashMap<Node *, HashMap<Ref<Resource>, Ref<Resource>>> &p_resources_local_to_scenes, Node *p_node, const StringName p_sname, int p_i, Node **p_ret_nodes, SceneState::GenEditState p_edit_state) const;
 
@@ -417,6 +422,7 @@ VARIANT_ENUM_CAST(SceneInstantiationPlanNode::Origin)
 class PackedScene : public Resource {
 	GDCLASS(PackedScene, Resource);
 	RES_BASE_EXTENSION("scn");
+	friend class SceneState;
 
 	Ref<SceneState> state;
 
@@ -443,6 +449,10 @@ public:
 	bool can_instantiate() const;
 	Node *instantiate(GenEditState p_edit_state = GEN_EDIT_STATE_DISABLED) const;
 
+private:
+	Node *_instantiate(GenEditState p_edit_state, LocalVector<SceneState::DeferredNodePathProperties> *r_parent_deferred_node_paths) const;
+
+public:
 	void recreate_state();
 	void replace_state(Ref<SceneState> p_by);
 

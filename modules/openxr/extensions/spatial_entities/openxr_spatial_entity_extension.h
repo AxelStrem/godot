@@ -37,8 +37,29 @@
 
 #include "core/templates/rid_owner.h"
 #include "core/variant/typed_array.h"
+#include "core/variant/typed_dictionary.h"
 
 // Spatial entity extension
+class OpenXRSpatialFilterArchetype : public OpenXRStructureBase {
+	GDCLASS(OpenXRSpatialFilterArchetype, OpenXRStructureBase);
+
+public:
+	virtual void *get_header(void *p_next) override;
+	virtual XrStructureType get_structure_type() override;
+
+	XrSpatialArchetypeIdEXT get_archetype_id() const;
+	void set_archetype_id(XrSpatialArchetypeIdEXT p_id);
+
+protected:
+	static void _bind_methods();
+
+	uint64_t _get_archetype_id() const;
+	void _set_archetype_id(uint64_t p_id);
+
+private:
+	XrSpatialFilterArchetypeEXT filter = { XR_TYPE_SPATIAL_FILTER_ARCHETYPE_EXT, nullptr, 0 };
+};
+
 class OpenXRSpatialEntityExtension : public OpenXRExtensionWrapper {
 	GDCLASS(OpenXRSpatialEntityExtension, OpenXRExtensionWrapper);
 
@@ -66,6 +87,20 @@ public:
 		COMPONENT_TYPE_PERSISTENCE = XR_SPATIAL_COMPONENT_TYPE_PERSISTENCE_EXT,
 	};
 
+	enum TrackingState {
+		TRACKING_UNSUPPORTED_CAPABILITY = -3,
+		TRACKING_NO_PERMISSION = -2,
+		TRACKING_SETUP_FAILED = -1,
+		TRACKING_NOT_ACTIVE = 0,
+		TRACKING_SETTING_UP = 1,
+		TRACKING_ENABLED = 2,
+	};
+
+	struct Archetype {
+		XrSpatialArchetypeIdEXT archetype_id = 0;
+		LocalVector<XrSpatialComponentTypeEXT> component_types;
+	};
+
 	static OpenXRSpatialEntityExtension *get_singleton();
 
 	OpenXRSpatialEntityExtension();
@@ -80,11 +115,12 @@ public:
 	virtual bool on_event_polled(const XrEventDataBuffer &event) override;
 
 	bool get_active() const;
+	bool supports_archetypes() const;
 	bool supports_capability(XrSpatialCapabilityEXT p_capability);
 	bool supports_component_type(XrSpatialCapabilityEXT p_capability, XrSpatialComponentTypeEXT p_component_type);
 
 	// Spatial contexts
-	Ref<OpenXRFutureResult> create_spatial_context(const TypedArray<OpenXRSpatialCapabilityConfigurationBaseHeader> &p_capability_configurations, Ref<OpenXRStructureBase> p_next, const Callable &p_user_callback);
+	Ref<OpenXRFutureResult> create_spatial_context(const TypedArray<OpenXRSpatialCapabilityConfigurationBaseHeader> &p_capability_configurations, Ref<OpenXRStructureBase> p_next, const Callable &p_user_callback = Callable(), const Callable &p_failure_callback = Callable());
 	bool get_spatial_context_ready(RID p_spatial_context) const;
 	void free_spatial_context(RID p_spatial_context);
 	XrSpatialContextEXT get_spatial_context_handle(RID p_spatial_context) const;
@@ -101,6 +137,7 @@ public:
 	XrSpatialSnapshotEXT get_spatial_snapshot_handle(RID p_spatial_snapshot) const;
 	RID get_spatial_snapshot_context(RID p_spatial_snapshot) const;
 
+	bool get_snapshot_archetypes(RID p_spatial_snapshot, LocalVector<Archetype> &r_archetypes);
 	bool query_snapshot(RID p_spatial_snapshot, const TypedArray<OpenXRSpatialComponentData> &p_component_data, Ref<OpenXRStructureBase> p_next);
 
 	// Buffers from snapshot
@@ -126,11 +163,18 @@ public:
 
 protected:
 	static void _bind_methods();
+#ifndef DISABLE_DEPRECATED
+	static void _bind_compatibility_methods();
+	Ref<OpenXRFutureResult> _create_spatial_context_bind_compat_121123(const TypedArray<OpenXRSpatialCapabilityConfigurationBaseHeader> &p_capability_configurations, Ref<OpenXRStructureBase> p_next, const Callable &p_user_callback);
+#endif
 
 private:
 	static OpenXRSpatialEntityExtension *singleton;
 
 	bool spatial_entity_ext = false;
+	bool archetypes_ext = false;
+	bool _initialize_spatial_entities_extension(const XrInstance &p_instance);
+	bool _initialize_archetypes_extension(const XrInstance &p_instance);
 
 	// Capabilities
 	struct SpatialEntityCapabality {
@@ -150,7 +194,7 @@ private:
 	};
 	mutable RID_Owner<SpatialContextData> spatial_context_owner;
 
-	void _on_context_creation_ready(Ref<OpenXRFutureResult> p_future_result, const Callable &p_user_callback);
+	void _on_context_creation_ready(Ref<OpenXRFutureResult> p_future_result, const Callable &p_user_callback, const Callable &p_failure_callback);
 	uint64_t _get_spatial_context_handle(RID p_spatial_context) const;
 
 	// Spatial query
@@ -168,6 +212,7 @@ private:
 	mutable RID_Owner<SpatialSnapshotData> spatial_snapshot_owner;
 
 	uint64_t _get_spatial_snapshot_handle(RID p_spatial_snapshot) const;
+	TypedDictionary<uint64_t, TypedArray<ComponentType>> _get_snapshot_archetypes(RID p_spatial_snapshot);
 
 	// Buffers from snapshot
 	String _get_string(RID p_spatial_snapshot, uint64_t p_buffer_id) const;
@@ -214,7 +259,12 @@ private:
 	EXT_PROTO_XRRESULT_FUNC5(xrGetSpatialBufferFloatEXT, (XrSpatialSnapshotEXT), snapshot, (const XrSpatialBufferGetInfoEXT *), info, (uint32_t), buffer_capacity_input, (uint32_t *), buffer_count_output, (float *), buffer);
 	EXT_PROTO_XRRESULT_FUNC5(xrGetSpatialBufferVector2fEXT, (XrSpatialSnapshotEXT), snapshot, (const XrSpatialBufferGetInfoEXT *), info, (uint32_t), buffer_capacity_input, (uint32_t *), buffer_count_output, (XrVector2f *), buffer);
 	EXT_PROTO_XRRESULT_FUNC5(xrGetSpatialBufferVector3fEXT, (XrSpatialSnapshotEXT), snapshot, (const XrSpatialBufferGetInfoEXT *), info, (uint32_t), buffer_capacity_input, (uint32_t *), buffer_count_output, (XrVector3f *), buffer);
+
+	// Archetypes
+	EXT_PROTO_XRRESULT_FUNC4(xrEnumerateSpatialArchetypesEXT, (XrSpatialSnapshotEXT), snapshot, (uint32_t), archetype_capacity_input, (uint32_t *), archetype_count_output, (XrSpatialArchetypeIdEXT *), archetypes);
+	EXT_PROTO_XRRESULT_FUNC5(xrEnumerateSpatialArchetypeComponentTypesEXT, (XrSpatialSnapshotEXT), snapshot, (XrSpatialArchetypeIdEXT), archetype, (uint32_t), component_type_capacity_input, (uint32_t *), component_type_count_output, (XrSpatialComponentTypeEXT *), component_types);
 };
 
 VARIANT_ENUM_CAST(OpenXRSpatialEntityExtension::Capability);
 VARIANT_ENUM_CAST(OpenXRSpatialEntityExtension::ComponentType);
+VARIANT_ENUM_CAST(OpenXRSpatialEntityExtension::TrackingState);

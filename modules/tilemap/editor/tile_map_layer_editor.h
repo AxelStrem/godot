@@ -51,6 +51,7 @@
 class TileMapLayer;
 class TileMapLayerEditor;
 class TileSetSourceItemList;
+class TileSetPatternList;
 class GridContainer;
 
 class SwitchSeparator : public MarginContainer {
@@ -244,10 +245,9 @@ private:
 
 	///// Bottom panel patterns ////
 	MarginContainer *patterns_mc = nullptr;
-	ItemList *patterns_item_list = nullptr;
+	TileSetPatternList *patterns_item_list = nullptr;
 	Label *patterns_help_label = nullptr;
 	void _patterns_item_list_gui_input(const Ref<InputEvent> &p_event);
-	void _pattern_preview_done(Ref<TileMapPattern> p_pattern, Ref<Texture2D> p_texture);
 	bool select_last_pattern = false;
 	void _update_patterns_list();
 
@@ -336,6 +336,11 @@ private:
 	int selected_terrain = -1;
 	TileSet::TerrainsPattern selected_terrains_pattern;
 	void _update_selection();
+
+	// Terrain selection restoration
+	HashMap<ObjectID, Vector2i> last_selected_terrain_by_layer;
+	void _prune_last_selected_terrain_cache();
+	void _restore_terrain_selection();
 
 	// Bottom panel.
 	Tree *terrains_tree = nullptr;

@@ -113,7 +113,7 @@ public:
 			return values;
 		}
 		values.resize_uninitialized(size);
-		for (float &value : values) {
+		for (float &value : values.write) {
 			value = get_float();
 		}
 		return values;

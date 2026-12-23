@@ -53,6 +53,8 @@ public:
 	typedef void (*AudioCallback)(void *p_userdata);
 
 private:
+	static constexpr uint64_t AUDIO_DRIVER_SLEEP_DELAY_MSEC = 3000;
+
 	uint64_t mix_time = 0;
 	int mix_size = 0;
 
@@ -184,6 +186,8 @@ private:
 		Ref<AudioStreamPlayback> stream_playback;
 		// Playback state determines the fate of a particular AudioStreamListNode during the mix step. Must be atomically replaced.
 		std::atomic<PlaybackState> state = AWAITING_DELETION;
+		// Guards list removal from races between audio and main threads.
+		SafeFlag removed_from_playback_list;
 		// This data should only ever be modified by an atomic replacement of the pointer.
 		std::atomic<AudioStreamPlaybackBusDetails *> bus_details = nullptr;
 		// Previous bus details should only be accessed on the audio thread.
@@ -193,9 +197,13 @@ private:
 	};
 
 	SafeList<AudioStreamPlaybackListNode *> playback_list;
+	SafeNumeric<int32_t> playback_stream_count;
 	SafeList<AudioStreamPlaybackBusDetails *> bus_details_graveyard;
+	uint64_t playback_stream_idle_since_msec = 0;
+	bool output_driver_sleeping = false;
 	void _delete_stream_playback(Ref<AudioStreamPlayback> p_playback);
 	void _delete_stream_playback_list_node(AudioStreamPlaybackListNode *p_node);
+	void _set_output_driver_sleep(bool p_enable);
 
 	void _cleanup_lists();
 
@@ -222,6 +230,7 @@ private:
 	struct CallbackItem {
 		AudioCallback callback;
 		void *userdata = nullptr;
+		bool is_playing = false;
 	};
 
 	SafeList<CallbackItem *> update_callback_list;
@@ -319,9 +328,9 @@ public:
 	int get_hrtf_debug_mask() const;
 
 	// Convenience method.
-	void start_playback_stream(Ref<AudioStreamPlayback> p_playback, const StringName &p_bus, Vector<AudioFrame> p_volume_db_vector, float p_start_time = 0, float p_pitch_scale = 1);
+	void start_playback_stream(Ref<AudioStreamPlayback> p_playback, const StringName &p_bus, Vector<AudioFrame> p_volume_db_vector, float p_start_time = 0, float p_pitch_scale = 1, bool p_paused = false);
 	// Expose all parameters.
-	void start_playback_stream(Ref<AudioStreamPlayback> p_playback, const HashMap<StringName, Vector<AudioFrame>> &p_bus_volumes, float p_start_time = 0, float p_pitch_scale = 1, float p_highshelf_gain = 0, float p_attenuation_cutoff_hz = 0);
+	void start_playback_stream(Ref<AudioStreamPlayback> p_playback, const HashMap<StringName, Vector<AudioFrame>> &p_bus_volumes, float p_start_time = 0, float p_pitch_scale = 1, float p_highshelf_gain = 0, float p_attenuation_cutoff_hz = 0, bool p_paused = false);
 	void stop_playback_stream(Ref<AudioStreamPlayback> p_playback);
 
 	void set_playback_bus_exclusive(Ref<AudioStreamPlayback> p_playback, const StringName &p_bus, Vector<AudioFrame> p_volumes);
@@ -375,9 +384,15 @@ public:
 
 	void add_mix_callback(AudioCallback p_callback, void *p_userdata);
 	void remove_mix_callback(AudioCallback p_callback, void *p_userdata);
+	void set_mix_callback_state(AudioCallback p_callback, void *p_userdata, bool p_is_playing);
 
+#ifndef DISABLE_DEPRECATED
 	void set_bus_layout(const Ref<AudioBusLayout> &p_bus_layout);
 	Ref<AudioBusLayout> generate_bus_layout() const;
+#endif // DISABLE_DEPRECATED
+
+	// Stopgap, see AudioBusLayout::set_server_bus_layout().
+	void _set_server_bus_layout(const Ref<AudioBusLayout> &p_bus_layout);
 
 	PackedStringArray get_output_device_list();
 	String get_output_device();
@@ -404,7 +419,7 @@ public:
 	void unregister_stream_as_sample(const Ref<AudioStream> &p_stream);
 	void register_sample(const Ref<AudioSample> &p_sample);
 	void unregister_sample(const Ref<AudioSample> &p_sample);
-	void start_sample_playback(const Ref<AudioSamplePlayback> &p_playback);
+	void start_sample_playback(const Ref<AudioSamplePlayback> &p_playback, bool p_paused = false);
 	void stop_sample_playback(const Ref<AudioSamplePlayback> &p_playback);
 	void set_sample_playback_pause(const Ref<AudioSamplePlayback> &p_playback, bool p_paused);
 	bool is_sample_playback_active(const Ref<AudioSamplePlayback> &p_playback);

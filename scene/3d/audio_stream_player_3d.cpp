@@ -87,13 +87,13 @@ public:
 		const Speaker *r = speakers.ptr();
 		real_t sum_squared_gains = 0.0;
 		for (unsigned int speaker_num = 0; speaker_num < (unsigned int)speakers.size(); speaker_num++) {
-			real_t initial_gain = 0.5 * std::pow(1.0 + r[speaker_num].direction.dot(source_direction), tightness) / r[speaker_num].effective_number_of_speakers;
+			real_t initial_gain = 0.5 * Math::pow(static_cast<real_t>(1.0) + r[speaker_num].direction.dot(source_direction), tightness) / r[speaker_num].effective_number_of_speakers;
 			r[speaker_num].squared_gain = initial_gain * initial_gain;
 			sum_squared_gains += r[speaker_num].squared_gain;
 		}
 
 		for (unsigned int speaker_num = 0; speaker_num < MIN(volume_count, (unsigned int)speakers.size()); speaker_num++) {
-			volumes[speaker_num] = std::sqrt(r[speaker_num].squared_gain / sum_squared_gains);
+			volumes[speaker_num] = Math::sqrt(r[speaker_num].squared_gain / sum_squared_gains);
 		}
 	}
 };
@@ -283,9 +283,10 @@ void AudioStreamPlayer3D::_notification(int p_what) {
 		case NOTIFICATION_INTERNAL_PHYSICS_PROCESS: {
 			// Update anything related to position first, if possible of course.
 			Vector<AudioFrame> volume_vector;
-			if (setplay.get() > 0 || (internal->active.is_set() && last_mix_count != AudioServer::get_singleton()->get_mix_count()) || force_update_panning) {
+			if (setplay.get() >= 0 || (internal->active.is_set() && last_mix_count != AudioServer::get_singleton()->get_mix_count()) || force_update_panning) {
 				force_update_panning = false;
 				volume_vector = _update_panning();
+				last_mix_count = AudioServer::get_singleton()->get_mix_count();
 			}
 
 			if (setplayback.is_valid() && setplay.get() >= 0) {
@@ -331,11 +332,10 @@ Area3D *AudioStreamPlayer3D::_get_overriding_area() {
 	int areas = space_state->intersect_point(point_params, sr, MAX_INTERSECT_AREAS);
 
 	for (int i = 0; i < areas; i++) {
-		if (!sr[i].collider) {
+		if (!sr[i].collider_id.is_valid()) {
 			continue;
 		}
-
-		Area3D *tarea = Object::cast_to<Area3D>(sr[i].collider);
+		Area3D *tarea = ObjectDB::get_instance<Area3D>(sr[i].collider_id);
 		if (!tarea) {
 			continue;
 		}
@@ -687,7 +687,7 @@ Vector<AudioFrame> AudioStreamPlayer3D::_update_panning() {
 		pinna_notch2_freq_r = 0.0f;
 	}
 
-	for (Ref<AudioStreamPlayback> &playback : internal->stream_playbacks) {
+	for (const Ref<AudioStreamPlayback> &playback : internal->stream_playbacks) {
 		AudioServer::get_singleton()->set_playback_highshelf_params(playback, linear_attenuation, attenuation_filter_cutoff_hz);
 	}
 
@@ -716,23 +716,23 @@ Vector<AudioFrame> AudioStreamPlayer3D::_update_panning() {
 	was_further_than_max_distance_last_frame = !has_any_listener_in_range;
 
 	if (!skip_setting_volumes) {
-		for (Ref<AudioStreamPlayback> &playback : internal->stream_playbacks) {
+		for (const Ref<AudioStreamPlayback> &playback : internal->stream_playbacks) {
 			AudioServer::get_singleton()->set_playback_bus_volumes_linear(playback, bus_volumes);
 		}
 
-		for (Ref<AudioStreamPlayback> &playback : internal->stream_playbacks) {
+		for (const Ref<AudioStreamPlayback> &playback : internal->stream_playbacks) {
 			AudioServer::get_singleton()->set_playback_itd_samples(playback, itd_samples);
 		}
 
-		for (Ref<AudioStreamPlayback> &playback : internal->stream_playbacks) {
+		for (const Ref<AudioStreamPlayback> &playback : internal->stream_playbacks) {
 			AudioServer::get_singleton()->set_playback_head_shadow_params(playback, head_shadow_cutoff_l, head_shadow_cutoff_r);
 		}
 
-		for (Ref<AudioStreamPlayback> &playback : internal->stream_playbacks) {
+		for (const Ref<AudioStreamPlayback> &playback : internal->stream_playbacks) {
 			AudioServer::get_singleton()->set_playback_pinna_notch_params(playback, pinna_notch1_freq_l, pinna_notch1_freq_r, pinna_notch2_freq_l, pinna_notch2_freq_r);
 		}
 
-		for (Ref<AudioStreamPlayback> &playback : internal->stream_playbacks) {
+		for (const Ref<AudioStreamPlayback> &playback : internal->stream_playbacks) {
 			AudioServer::get_singleton()->set_playback_pitch_scale(playback, actual_pitch_scale);
 			if (playback->get_is_sample()) {
 				Ref<AudioSamplePlayback> sample_playback = playback->get_sample_playback();
@@ -809,7 +809,7 @@ void AudioStreamPlayer3D::play(float p_from_pos) {
 		sample_playback->offset = p_from_pos;
 		sample_playback->bus = _get_actual_bus();
 
-		AudioServer::get_singleton()->start_sample_playback(sample_playback);
+		AudioServer::get_singleton()->start_sample_playback(sample_playback, !can_process());
 	}
 }
 
@@ -854,10 +854,6 @@ bool AudioStreamPlayer3D::is_autoplay_enabled() const {
 
 void AudioStreamPlayer3D::_set_playing(bool p_enable) {
 	internal->set_playing(p_enable);
-}
-
-void AudioStreamPlayer3D::_validate_property(PropertyInfo &p_property) const {
-	internal->validate_property(p_property);
 }
 
 void AudioStreamPlayer3D::set_max_distance(float p_metres) {
@@ -1157,7 +1153,7 @@ void AudioStreamPlayer3D::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::VECTOR3, "area_source_line_end", PROPERTY_HINT_NONE, "suffix:m"), "set_area_source_line_end", "get_area_source_line_end");
 	ADD_PROPERTY(PropertyInfo(Variant::VECTOR3, "area_source_box_min", PROPERTY_HINT_NONE, "suffix:m"), "set_area_source_box_min", "get_area_source_box_min");
 	ADD_PROPERTY(PropertyInfo(Variant::VECTOR3, "area_source_box_max", PROPERTY_HINT_NONE, "suffix:m"), "set_area_source_box_max", "get_area_source_box_max");
-	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "bus", PROPERTY_HINT_ENUM, ""), "set_bus", "get_bus");
+	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "bus", PROPERTY_HINT_AUDIO_BUS), "set_bus", "get_bus");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "area_mask", PROPERTY_HINT_LAYERS_3D_PHYSICS), "set_area_mask", "get_area_mask");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "playback_type", PROPERTY_HINT_ENUM, "Default,Stream,Sample"), "set_playback_type", "get_playback_type");
 	ADD_GROUP("Emission Angle", "emission_angle");

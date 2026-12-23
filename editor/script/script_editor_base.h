@@ -31,12 +31,11 @@
 #pragma once
 
 #include "editor/gui/code_editor.h"
-#include "scene/gui/box_container.h"
 
 class EditorSyntaxHighlighter;
 class MenuButton;
 class VSplitContainer;
-class ScriptEditor;
+class DocumentEditorContainer;
 
 class ScriptEditorBase : public VBoxContainer {
 	GDCLASS(ScriptEditorBase, VBoxContainer);
@@ -47,14 +46,15 @@ protected:
 	static void _bind_methods();
 
 public:
-	class EditMenusBase : public HBoxContainer {
-		GDCLASS(EditMenusBase, HBoxContainer);
+	class DocumentMenuHandlerBase : public Node {
+		GDCLASS(DocumentMenuHandlerBase, Node);
 
 	protected:
-		ScriptEditor *se = nullptr;
+		DocumentEditorContainer *document_editor_container = nullptr;
 
 	public:
 		virtual bool handles(ScriptEditorBase *p_seb) = 0;
+		virtual Vector<PopupMenu *> get_popup_menus() const = 0;
 	};
 
 	struct EditedFileData {
@@ -65,9 +65,6 @@ public:
 	String get_document_name() const;
 	virtual String get_doc_url_path() { return "/"; }
 	virtual Ref<Texture2D> get_theme_icon();
-
-	virtual void set_toggle_list_control(Control *p_toggle_list_control) = 0;
-	virtual void update_toggle_files_button() = 0;
 
 	virtual bool show_members_overview() { return false; }
 
@@ -136,13 +133,14 @@ protected:
 		BASE_ENUM_COUNT,
 	};
 
-	class EditMenus : public EditMenusBase {
-		GDCLASS(EditMenus, EditMenusBase);
+	class DocumentMenuHandler : public DocumentMenuHandlerBase {
+		GDCLASS(DocumentMenuHandler, DocumentMenuHandlerBase);
 
 	protected:
-		MenuButton *edit_menu = nullptr;
-		MenuButton *search_menu = nullptr;
-		MenuButton *goto_menu = nullptr;
+		PopupMenu *edit_menu_popup = nullptr;
+		PopupMenu *search_menu_popup = nullptr;
+		PopupMenu *goto_menu_popup = nullptr;
+
 		PopupMenu *bookmarks_menu = nullptr;
 		PopupMenu *highlighter_menu = nullptr;
 
@@ -160,7 +158,9 @@ protected:
 		void _bookmark_item_pressed(int p_idx);
 
 	public:
-		EditMenus(ScriptEditor *p_se);
+		virtual Vector<PopupMenu *> get_popup_menus() const override { return { edit_menu_popup, search_menu_popup, goto_menu_popup }; }
+
+		DocumentMenuHandler(DocumentEditorContainer *p_document_editor_container);
 	};
 
 	static void _popup_move_item(int p_target_id, PopupMenu *r_popup, bool p_move_after = true, int p_idx = -1) {
@@ -210,7 +210,7 @@ public:
 	virtual void reload_text();
 	virtual void enable_editor();
 
-	virtual EditMenusBase *create_edit_menu(ScriptEditor *p_se) = 0;
+	virtual DocumentMenuHandlerBase *create_menu_handler(DocumentEditorContainer *p_document_editor_container) = 0;
 
 	virtual Control *get_base_editor() const override { return code_editor->get_text_editor(); }
 	virtual CodeTextEditor *get_code_editor() const { return code_editor; }
@@ -243,11 +243,6 @@ public:
 	virtual void validate_script() override { code_editor->validate_script(); }
 	bool get_validation_success() { return validation_success; }
 
-	virtual void set_toggle_list_control(Control *p_toggle_list_control) override {
-		code_editor->set_toggle_list_control(p_toggle_list_control);
-	}
-	virtual void update_toggle_files_button() override { code_editor->update_toggle_files_button(); }
-
 	TextEditorBase();
 	~TextEditorBase();
 };
@@ -268,8 +263,8 @@ protected:
 		CODE_ENUM_COUNT,
 	};
 
-	class EditMenusCEB : public EditMenus {
-		GDCLASS(EditMenusCEB, EditMenus);
+	class DocumentMenuHandlerCEB : public DocumentMenuHandler {
+		GDCLASS(DocumentMenuHandlerCEB, DocumentMenuHandler);
 
 	protected:
 		PopupMenu *breakpoints_menu = nullptr;
@@ -280,14 +275,14 @@ protected:
 		void _notification(int p_what);
 
 	public:
-		EditMenusCEB(ScriptEditor *p_se, String p_breakpoint_menu_name);
+		DocumentMenuHandlerCEB(DocumentEditorContainer *p_document_editor_container, String p_breakpoint_menu_name);
 	};
 
 	VSplitContainer *editor_box = nullptr;
 	RichTextLabel *warnings_panel = nullptr;
 
-	static void _code_complete_scripts(void *p_ud, const String &p_code, List<ScriptLanguage::CodeCompletionOption> *r_options, bool &r_force);
-	virtual void _code_complete_script(const String &p_code, List<ScriptLanguage::CodeCompletionOption> *r_options, bool &r_force) = 0;
+	static void _code_complete_scripts(void *p_ud, const String &p_code, List<EditorLanguage::CompletionOption> *r_options, bool &r_force);
+	virtual void _code_complete_script(const String &p_code, List<EditorLanguage::CompletionOption> *r_options, bool &r_force) = 0;
 
 	void _show_warnings_panel(bool p_show);
 	virtual bool _warning_clicked(const Variant &p_line);
@@ -297,6 +292,8 @@ protected:
 	virtual bool _edit_option(int p_op) override;
 
 	virtual void _breakpoint_toggled(int p_row) = 0;
+
+	void _notification(int p_what);
 
 public:
 	virtual bool show_members_overview() override { return true; }

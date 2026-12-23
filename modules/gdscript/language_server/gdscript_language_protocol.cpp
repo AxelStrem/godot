@@ -35,6 +35,7 @@
 #include "core/config/project_settings.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "core/object/editor_language.h"
 #include "core/os/os.h"
 #include "editor/doc/doc_tools.h"
 #include "editor/doc/editor_help.h"
@@ -124,10 +125,7 @@ Error GDScriptLanguageProtocol::LSPeer::send_data() {
 	while (!res_queue.is_empty()) {
 		CharString c_res = res_queue[0];
 		if (res_sent < c_res.size()) {
-			Error err = connection->put_partial_data((const uint8_t *)c_res.get_data() + res_sent, c_res.size() - res_sent - 1, sent);
-			if (err != OK) {
-				return err;
-			}
+			RETURN_IF_ERROR(connection->put_partial_data((const uint8_t *)c_res.get_data() + res_sent, c_res.size() - res_sent - 1, sent));
 			res_sent += sent;
 		}
 		// Response sent
@@ -386,7 +384,7 @@ bool GDScriptLanguageProtocol::is_goto_native_symbols_enabled() const {
 	return bool(_EDITOR_GET("network/language_server/show_native_symbols_in_editor"));
 }
 
-ExtendGDScriptParser *GDScriptLanguageProtocol::LSPeer::parse_script(const String &p_path) {
+LSPParseResult *GDScriptLanguageProtocol::LSPeer::parse_script(const String &p_path) {
 	remove_cached_parser(p_path);
 
 	String content;
@@ -407,7 +405,7 @@ ExtendGDScriptParser *GDScriptLanguageProtocol::LSPeer::parse_script(const Strin
 		content = document->text;
 	}
 
-	ExtendGDScriptParser *parser = memnew(ExtendGDScriptParser);
+	LSPParseResult *parser = memnew(LSPParseResult);
 	parse_results[p_path] = parser;
 
 	parser->parse(content, p_path);
@@ -429,7 +427,7 @@ void GDScriptLanguageProtocol::LSPeer::clear_stale_parsers() {
 }
 
 void GDScriptLanguageProtocol::LSPeer::remove_cached_parser(const String &p_path) {
-	HashMap<String, ExtendGDScriptParser *>::Iterator cached = parse_results.find(p_path);
+	HashMap<String, LSPParseResult *>::Iterator cached = parse_results.find(p_path);
 	if (cached) {
 		memdelete(cached->value);
 		parse_results.remove(cached);
@@ -438,10 +436,10 @@ void GDScriptLanguageProtocol::LSPeer::remove_cached_parser(const String &p_path
 	stale_parsers.erase(p_path);
 }
 
-ExtendGDScriptParser *GDScriptLanguageProtocol::get_parse_result(const String &p_path) {
+LSPParseResult *GDScriptLanguageProtocol::get_parse_result(const String &p_path) {
 	LSP_CLIENT_V(nullptr);
 
-	ExtendGDScriptParser **cached_parser = client->parse_results.getptr(p_path);
+	LSPParseResult **cached_parser = client->parse_results.getptr(p_path);
 	if (cached_parser == nullptr) {
 		return client->parse_script(p_path);
 	}
@@ -531,14 +529,14 @@ Array GDScriptLanguageProtocol::lsp_completion(const Dictionary &p_params) {
 	params.load(p_params);
 	Dictionary request_data = params.to_json();
 
-	List<ScriptLanguage::CodeCompletionOption> options;
+	List<EditorLanguage::CompletionOption> options;
 	get_workspace()->completion(params, &options);
 
 	if (!options.is_empty()) {
 		int i = 0;
 		arr.resize(options.size());
 
-		for (const ScriptLanguage::CodeCompletionOption &option : options) {
+		for (const EditorLanguage::CompletionOption &option : options) {
 			LSP::CompletionItem item;
 			item.label = option.display;
 			item.data = request_data;
@@ -563,41 +561,39 @@ Array GDScriptLanguageProtocol::lsp_completion(const Dictionary &p_params) {
 			}
 
 			switch (option.kind) {
-				case ScriptLanguage::CODE_COMPLETION_KIND_ENUM:
+				case EditorLanguage::CompletionKind::ENUM:
 					item.kind = LSP::CompletionItemKind::Enum;
 					break;
-				case ScriptLanguage::CODE_COMPLETION_KIND_CLASS:
+				case EditorLanguage::CompletionKind::CLASS:
 					item.kind = LSP::CompletionItemKind::Class;
 					break;
-				case ScriptLanguage::CODE_COMPLETION_KIND_MEMBER:
+				case EditorLanguage::CompletionKind::MEMBER_VARIABLE:
 					item.kind = LSP::CompletionItemKind::Property;
 					break;
-				case ScriptLanguage::CODE_COMPLETION_KIND_FUNCTION:
+				case EditorLanguage::CompletionKind::FUNCTION:
 					item.kind = LSP::CompletionItemKind::Method;
 					break;
-				case ScriptLanguage::CODE_COMPLETION_KIND_SIGNAL:
+				case EditorLanguage::CompletionKind::SIGNAL:
 					item.kind = LSP::CompletionItemKind::Event;
 					break;
-				case ScriptLanguage::CODE_COMPLETION_KIND_CONSTANT:
+				case EditorLanguage::CompletionKind::CONSTANT:
 					item.kind = LSP::CompletionItemKind::Constant;
 					break;
-				case ScriptLanguage::CODE_COMPLETION_KIND_VARIABLE:
+				case EditorLanguage::CompletionKind::VARIABLE:
 					item.kind = LSP::CompletionItemKind::Variable;
 					break;
-				case ScriptLanguage::CODE_COMPLETION_KIND_FILE_PATH:
+				case EditorLanguage::CompletionKind::FILE_PATH:
 					item.kind = LSP::CompletionItemKind::File;
 					break;
-				case ScriptLanguage::CODE_COMPLETION_KIND_NODE_PATH:
+				case EditorLanguage::CompletionKind::NODE_PATH:
 					item.kind = LSP::CompletionItemKind::Snippet;
 					break;
-				case ScriptLanguage::CODE_COMPLETION_KIND_PLAIN_TEXT:
+				case EditorLanguage::CompletionKind::PLAIN_TEXT:
 					item.kind = LSP::CompletionItemKind::Text;
 					break;
-				case ScriptLanguage::CODE_COMPLETION_KIND_KEYWORD:
+				case EditorLanguage::CompletionKind::KEYWORD:
 					item.kind = LSP::CompletionItemKind::Keyword;
 					break;
-				case ScriptLanguage::CODE_COMPLETION_KIND_MAX: {
-				}
 			}
 
 			arr[i] = item.to_json();
@@ -607,12 +603,46 @@ Array GDScriptLanguageProtocol::lsp_completion(const Dictionary &p_params) {
 	return arr;
 }
 
+Array GDScriptLanguageProtocol::lsp_document_color(const Dictionary &p_params) {
+	Dictionary textDocument = p_params["textDocument"];
+	String uri = textDocument["uri"];
+	String path = GDScriptLanguageProtocol::get_singleton()->get_workspace()->get_file_path(uri);
+
+	Array arr;
+
+	const LSPParseResult *parser = get_parse_result(path);
+	if (!parser) {
+		return arr;
+	}
+	for (const LSP::ColorInformation &color_info : parser->get_colors()) {
+		arr.push_back(color_info.to_json());
+	}
+	return arr;
+}
+
+Array GDScriptLanguageProtocol::lsp_color_presentation(const Dictionary &p_params) {
+	LSP::ColorPresentationParams params;
+	params.load(p_params);
+
+	LSP::ColorPresentation presentation;
+
+	if (params.color.a == 1.0) {
+		presentation.label = vformat("Color(%.2f, %.2f, %.2f)", params.color.r, params.color.g, params.color.b);
+	} else {
+		presentation.label = vformat("Color(%.2f, %.2f, %.2f, %.2f)", params.color.r, params.color.g, params.color.b, params.color.a);
+	}
+
+	Array arr;
+	arr.push_back(presentation.to_json());
+	return arr;
+}
+
 void GDScriptLanguageProtocol::resolve_related_symbols(const LSP::TextDocumentPositionParams &p_doc_pos, List<const LSP::DocumentSymbol *> &r_list) {
 	LSP_CLIENT;
 
 	String path = workspace->get_file_path(p_doc_pos.textDocument.uri);
 
-	const ExtendGDScriptParser *parser = get_parse_result(path);
+	const LSPParseResult *parser = get_parse_result(path);
 	if (!parser) {
 		return;
 	}
@@ -627,8 +657,8 @@ void GDScriptLanguageProtocol::resolve_related_symbols(const LSP::TextDocumentPo
 		}
 	}
 
-	for (const KeyValue<String, ExtendGDScriptParser *> &E : client->parse_results) {
-		const ExtendGDScriptParser *scr = E.value;
+	for (const KeyValue<String, LSPParseResult *> &E : client->parse_results) {
+		const LSPParseResult *scr = E.value;
 		const ClassMembers &members = scr->get_members();
 		if (const LSP::DocumentSymbol *const *symbol = members.getptr(symbol_name)) {
 			r_list.push_back(*symbol);
@@ -680,6 +710,8 @@ GDScriptLanguageProtocol::GDScriptLanguageProtocol() {
 	SET_DOCUMENT_METHOD(definition);
 	SET_DOCUMENT_METHOD(declaration);
 	SET_DOCUMENT_METHOD(signatureHelp);
+	set_method("textDocument/documentColor", callable_mp(this, &GDScriptLanguageProtocol::lsp_document_color));
+	set_method("textDocument/colorPresentation", callable_mp(this, &GDScriptLanguageProtocol::lsp_color_presentation));
 
 	SET_DOCUMENT_METHOD(nativeSymbol); // Custom method.
 

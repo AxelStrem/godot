@@ -33,6 +33,7 @@
 #include "core/object/ref_counted.h"
 #include "editor/doc/editor_help.h"
 #include "scene/gui/dialogs.h"
+#include "scene/gui/line_edit.h"
 #include "scene/gui/tree.h"
 
 class EditorBuildProfile : public RefCounted {
@@ -40,6 +41,7 @@ class EditorBuildProfile : public RefCounted {
 
 public:
 	enum BuildOption {
+		BUILD_OPTION_2D,
 		BUILD_OPTION_3D,
 		BUILD_OPTION_NAVIGATION_2D,
 		BUILD_OPTION_NAVIGATION_3D,
@@ -97,7 +99,7 @@ private:
 	static HashMap<BuildOption, HashMap<String, LocalVector<Variant>>> build_option_settings;
 	static const HashMap<BuildOption, LocalVector<String>> build_option_classes;
 
-	String _get_build_option_name(BuildOption p_build_option) { return get_build_option_name(p_build_option); }
+	String _get_build_option_name(BuildOption p_build_option) { return TTR(get_build_option_name(p_build_option)); }
 
 protected:
 	static void _bind_methods();
@@ -168,7 +170,8 @@ class EditorBuildProfileManager : public AcceptDialog {
 	EditorFileDialog *import_profile = nullptr;
 	EditorFileDialog *export_profile = nullptr;
 
-	LineEdit *profile_path = nullptr;
+	LineEdit *profile_label = nullptr;
+	String profile_path;
 
 	LineEdit *force_detect_classes = nullptr;
 
@@ -181,7 +184,9 @@ class EditorBuildProfileManager : public AcceptDialog {
 
 	Ref<EditorBuildProfile> edited;
 
-	void _import_profile(const String &p_path);
+	void _set_profile_path(const String &p_path);
+
+	bool _import_profile(const String &p_path);
 	void _export_profile(const String &p_path);
 
 	bool updating_build_options = false;
