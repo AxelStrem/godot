@@ -67,7 +67,6 @@ class AudioEffectCompressor : public AudioEffect {
 	float upward_release_ms;
 
 protected:
-	void _validate_property(PropertyInfo &p_property) const;
 	static void _bind_methods();
 
 public:

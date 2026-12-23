@@ -40,6 +40,7 @@
 #include "core/io/resource_saver.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "core/object/message_queue.h"
 #include "core/object/script_language.h"
 #include "core/os/keyboard.h"
 #include "core/os/os.h"
@@ -48,7 +49,6 @@
 #include "core/version.h"
 #include "editor/doc/doc_data_compressed.gen.h"
 #include "editor/docks/filesystem_dock.h"
-#include "editor/editor_main_screen.h"
 #include "editor/editor_node.h"
 #include "editor/editor_string_names.h"
 #include "editor/file_system/editor_file_system.h"
@@ -60,8 +60,10 @@
 #include "editor/script/syntax_highlighters.h"
 #include "editor/settings/editor_settings.h"
 #include "editor/themes/editor_scale.h"
+#include "editor/themes/editor_theme_manager.h"
 #include "scene/gui/line_edit.h"
 #include "servers/display/display_server.h"
+#include "servers/rendering/rendering_server.h"
 
 #include "modules/modules_enabled.gen.h" // For gdscript, mono.
 
@@ -76,7 +78,7 @@
 #include "modules/mono/csharp_script.h"
 #endif
 
-#define CONTRIBUTE_URL "https://contributing.godotengine.org/en/latest/documentation/class_reference.html"
+#define CONTRIBUTE_URL "https://contributing.godotengine.org/en/latest/development/documentation/class_reference.html"
 
 #ifdef MODULE_MONO_ENABLED
 // Sync with the types mentioned in https://docs.godotengine.org/en/stable/tutorials/scripting/c_sharp/c_sharp_differences.html
@@ -389,9 +391,6 @@ void EditorHelp::_class_desc_select(const String &p_select) {
 		DisplayServer::get_singleton()->clipboard_set(p_select.substr(1));
 		EditorToaster::get_singleton()->popup_str(TTR("Code snippet copied to clipboard."), EditorToaster::SEVERITY_INFO);
 	}
-}
-
-void EditorHelp::_class_desc_input(const Ref<InputEvent> &p_input) {
 }
 
 void EditorHelp::_class_desc_resized(bool p_force_update_theme) {
@@ -764,7 +763,7 @@ void EditorHelp::_update_method_list(MethodType p_method_type, const Vector<DocD
 		TTRC("Constructors"),
 		TTRC("Operators"),
 	};
-	const String title = TTRGET(titles_by_type[p_method_type]);
+	const String title = TTR(titles_by_type[p_method_type]);
 
 	section_line.push_back(Pair<String, int>(title, class_desc->get_paragraph_count() - 2));
 	_push_title_font();
@@ -838,7 +837,7 @@ void EditorHelp::_update_method_descriptions(const DocData::ClassDoc &p_classdoc
 		TTRC("Constructor Descriptions"),
 		TTRC("Operator Descriptions"),
 	};
-	const String title = TTRGET(titles_by_type[p_method_type]);
+	const String title = TTR(titles_by_type[p_method_type]);
 
 	section_line.push_back(Pair<String, int>(title, class_desc->get_paragraph_count() - 2));
 	_push_title_font();
@@ -890,7 +889,7 @@ void EditorHelp::_update_method_descriptions(const DocData::ClassDoc &p_classdoc
 					TTRC("This constructor may be changed or removed in future versions."),
 					TTRC("This operator may be changed or removed in future versions."),
 				};
-				DEPRECATED_DOC_MSG(HANDLE_DOC(method.deprecated_message), TTRGET(messages_by_type[p_method_type]));
+				DEPRECATED_DOC_MSG(HANDLE_DOC(method.deprecated_message), TTR(messages_by_type[p_method_type]));
 			}
 
 			if (method.is_experimental) {
@@ -904,7 +903,7 @@ void EditorHelp::_update_method_descriptions(const DocData::ClassDoc &p_classdoc
 					TTRC("This constructor may be changed or removed in future versions."),
 					TTRC("This operator may be changed or removed in future versions."),
 				};
-				EXPERIMENTAL_DOC_MSG(HANDLE_DOC(method.experimental_message), TTRGET(messages_by_type[p_method_type]));
+				EXPERIMENTAL_DOC_MSG(HANDLE_DOC(method.experimental_message), TTR(messages_by_type[p_method_type]));
 			}
 
 			if (!method.errors_returned.is_empty()) {
@@ -959,14 +958,14 @@ void EditorHelp::_update_method_descriptions(const DocData::ClassDoc &p_classdoc
 						TTRC("There is currently no description for this constructor."),
 						TTRC("There is currently no description for this operator."),
 					};
-					message = TTRGET(messages_by_type[p_method_type]);
+					message = TTR(messages_by_type[p_method_type]);
 				} else {
 					static const char *messages_by_type[METHOD_TYPE_MAX] = {
 						TTRC("There is currently no description for this method. Please help us by [color=$color][url=$url]contributing one[/url][/color]!"),
 						TTRC("There is currently no description for this constructor. Please help us by [color=$color][url=$url]contributing one[/url][/color]!"),
 						TTRC("There is currently no description for this operator. Please help us by [color=$color][url=$url]contributing one[/url][/color]!"),
 					};
-					message = TTRGET(messages_by_type[p_method_type]).replace("$url", CONTRIBUTE_URL).replace("$color", link_color_text);
+					message = TTR(messages_by_type[p_method_type]).replace("$url", CONTRIBUTE_URL).replace("$color", link_color_text);
 				}
 
 				class_desc->add_image(get_editor_theme_icon(SNAME("Error")));
@@ -1040,7 +1039,7 @@ void EditorHelp::_update_doc() {
 
 		String inherits = cd.inherits;
 		while (!inherits.is_empty()) {
-			_add_type_icon(inherits, theme_cache.doc_font_size, "Object");
+			_add_type_icon(inherits, theme_cache.doc_font_size);
 			class_desc->add_text(nbsp); // Otherwise icon borrows hyperlink from `_add_type()`.
 			_add_type(inherits);
 
@@ -1069,7 +1068,7 @@ void EditorHelp::_update_doc() {
 				class_desc->add_text(" , ");
 			}
 
-			_add_type_icon(itr->get(), theme_cache.doc_font_size, "Object");
+			_add_type_icon(itr->get(), theme_cache.doc_font_size, edited_class);
 			class_desc->add_text(nbsp); // Otherwise icon borrows hyperlink from `_add_type()`.
 			_add_type(itr->get());
 		}
@@ -1444,6 +1443,7 @@ void EditorHelp::_update_doc() {
 		data_type_names["font_size"] = TTR("Font Sizes");
 		data_type_names["icon"] = TTR("Icons");
 		data_type_names["style"] = TTR("Styles");
+		data_type_names["sound"] = TTR("Sounds");
 
 		for (const DocData::ThemeItemDoc &theme_item : cd.theme_properties) {
 			if (theme_data_type != theme_item.data_type) {
@@ -2211,64 +2211,66 @@ void EditorHelp::_update_doc() {
 			class_desc->pop(); // cell
 
 			// Script doc doesn't have setter, getter.
-			if (!cd.is_script_doc) {
-				HashMap<String, DocData::MethodDoc> method_map;
-				for (int j = 0; j < methods.size(); j++) {
-					method_map[methods[j].name] = methods[j];
-				}
-
-				if (!prop.setter.is_empty()) {
-					class_desc->push_cell();
-					class_desc->pop(); // cell
-
-					class_desc->push_cell();
-					_push_code_font();
-					class_desc->push_color(theme_cache.text_color);
-
-					if (method_map[prop.setter].arguments.size() > 1) {
-						// Setters with additional arguments are exposed in the method list, so we link them here for quick access.
-						class_desc->push_meta("@method " + prop.setter);
-						class_desc->add_text(prop.setter + TTR("(value)"));
-						class_desc->pop(); // meta
-					} else {
-						class_desc->add_text(prop.setter + TTR("(value)"));
+			if (EDITOR_GET("text_editor/help/show_property_setters_and_getters")) {
+				if (!cd.is_script_doc) {
+					HashMap<String, DocData::MethodDoc> method_map;
+					for (int j = 0; j < methods.size(); j++) {
+						method_map[methods[j].name] = methods[j];
 					}
 
-					class_desc->pop(); // color
-					class_desc->push_color(theme_cache.comment_color);
-					class_desc->add_text(" setter");
-					class_desc->pop(); // color
-					_pop_code_font();
-					class_desc->pop(); // cell
+					if (!prop.setter.is_empty()) {
+						class_desc->push_cell();
+						class_desc->pop(); // cell
 
-					method_line[prop.setter] = property_line[prop.name];
-				}
+						class_desc->push_cell();
+						_push_code_font();
+						class_desc->push_color(theme_cache.text_color);
 
-				if (!prop.getter.is_empty()) {
-					class_desc->push_cell();
-					class_desc->pop(); // cell
+						if (method_map[prop.setter].arguments.size() > 1) {
+							// Setters with additional arguments are exposed in the method list, so we link them here for quick access.
+							class_desc->push_meta("@method " + prop.setter);
+							class_desc->add_text(prop.setter + TTR("(value)"));
+							class_desc->pop(); // meta
+						} else {
+							class_desc->add_text(prop.setter + TTR("(value)"));
+						}
 
-					class_desc->push_cell();
-					_push_code_font();
-					class_desc->push_color(theme_cache.text_color);
+						class_desc->pop(); // color
+						class_desc->push_color(theme_cache.comment_color);
+						class_desc->add_text(" setter");
+						class_desc->pop(); // color
+						_pop_code_font();
+						class_desc->pop(); // cell
 
-					if (!method_map[prop.getter].arguments.is_empty()) {
-						// Getters with additional arguments are exposed in the method list, so we link them here for quick access.
-						class_desc->push_meta("@method " + prop.getter);
-						class_desc->add_text(prop.getter + "()");
-						class_desc->pop(); // meta
-					} else {
-						class_desc->add_text(prop.getter + "()");
+						method_line[prop.setter] = property_line[prop.name];
 					}
 
-					class_desc->pop(); // color
-					class_desc->push_color(theme_cache.comment_color);
-					class_desc->add_text(" getter");
-					class_desc->pop(); // color
-					_pop_code_font();
-					class_desc->pop(); // cell
+					if (!prop.getter.is_empty()) {
+						class_desc->push_cell();
+						class_desc->pop(); // cell
 
-					method_line[prop.getter] = property_line[prop.name];
+						class_desc->push_cell();
+						_push_code_font();
+						class_desc->push_color(theme_cache.text_color);
+
+						if (!method_map[prop.getter].arguments.is_empty()) {
+							// Getters with additional arguments are exposed in the method list, so we link them here for quick access.
+							class_desc->push_meta("@method " + prop.getter);
+							class_desc->add_text(prop.getter + "()");
+							class_desc->pop(); // meta
+						} else {
+							class_desc->add_text(prop.getter + "()");
+						}
+
+						class_desc->pop(); // color
+						class_desc->push_color(theme_cache.comment_color);
+						class_desc->add_text(" getter");
+						class_desc->pop(); // color
+						_pop_code_font();
+						class_desc->pop(); // cell
+
+						method_line[prop.getter] = property_line[prop.name];
+					}
 				}
 			}
 
@@ -2354,7 +2356,7 @@ void EditorHelp::_update_doc() {
 void EditorHelp::_request_help(const String &p_string) {
 	Error err = _goto_desc(p_string, false);
 	if (err == OK) {
-		EditorNode::get_singleton()->get_editor_main_screen()->select(EditorMainScreen::EDITOR_SCRIPT);
+		ScriptEditor::get_singleton()->focus_editor();
 	}
 }
 
@@ -2453,13 +2455,13 @@ void EditorHelp::_class_desc_scroll_to_paragraph(int p_line, bool p_save_history
 		Dictionary state = get_state();
 		// Row 0 is not a state worth saving as a previous state to history.
 		if (int(state["row"]) > 0) {
-			emit_signal(SNAME("_request_save_new_history"), state);
+			call_on_all_layout_pending_finished(callable_mp(this, &EditorHelp::_emit_request_save_new_history).bind(state));
 		}
 	}
 	class_desc->scroll_to_paragraph(p_line);
 	// Save history after scrolling.
 	if (p_save_history) {
-		emit_signal(SNAME("_request_save_new_history"), get_state());
+		call_on_all_layout_pending_finished(callable_mp(this, &EditorHelp::_emit_request_save_new_history).bind(get_state()));
 		if (ScriptEditorNavigationMarker::get_singleton()->is_locating()) {
 			ScriptEditorNavigationMarker::get_singleton()->locate_end();
 		}
@@ -2468,6 +2470,10 @@ void EditorHelp::_class_desc_scroll_to_paragraph(int p_line, bool p_save_history
 
 bool EditorHelp::_need_save_new_history() const {
 	return !ScriptEditorNavigationMarker::get_singleton()->is_initializing() && ScriptEditorNavigationMarker::get_singleton()->is_locating();
+}
+
+void EditorHelp::_emit_request_save_new_history(const Dictionary &p_state) {
+	emit_signal(SNAME("_request_save_new_history"), p_state);
 }
 
 static void _add_text_to_rt(const String &p_bbcode, RichTextLabel *p_rt, const Control *p_owner_node, const String &p_class) {
@@ -2496,6 +2502,15 @@ static void _add_text_to_rt(const String &p_bbcode, RichTextLabel *p_rt, const C
 	const Color code_color = p_owner_node->get_theme_color(SNAME("code_color"), SNAME("EditorHelp"));
 	const Color kbd_color = p_owner_node->get_theme_color(SNAME("kbd_color"), SNAME("EditorHelp"));
 	const Color code_dark_color = Color(code_color, 0.8);
+	const Color note_color = p_owner_node->get_theme_color(SNAME("note_color"), SNAME("EditorHelp"));
+	const Color warning_color = p_owner_node->get_theme_color(SNAME("warning_color"), SNAME("EditorHelp"));
+	const Color important_color = p_owner_node->get_theme_color(SNAME("important_color"), SNAME("EditorHelp"));
+	const Color tip_color = p_owner_node->get_theme_color(SNAME("tip_color"), SNAME("EditorHelp"));
+
+	const Ref<Texture2D> note_icon = p_owner_node->get_editor_theme_icon(SNAME("NodeInfo"));
+	const Ref<Texture2D> warning_icon = p_owner_node->get_editor_theme_icon(SNAME("NodeWarning"));
+	const Ref<Texture2D> important_icon = p_owner_node->get_editor_theme_icon(SNAME("StatusWarning"));
+	const Ref<Texture2D> tip_icon = p_owner_node->get_editor_theme_icon(SNAME("StatusSuccess"));
 
 	const Color link_color = p_owner_node->get_theme_color(SNAME("link_color"), SNAME("EditorHelp"));
 	const Color link_method_color = p_owner_node->get_theme_color(SNAME("accent_color"), EditorStringName(Editor));
@@ -2837,6 +2852,36 @@ static void _add_text_to_rt(const String &p_bbcode, RichTextLabel *p_rt, const C
 					p_rt->add_newline();
 				}
 			}
+		} else if (tag == "note" || tag == "warning" || tag == "important" || tag == "tip") {
+			// Admonition block
+			const Color &admonition_color = tag == "warning" ? warning_color : (tag == "important" ? important_color : (tag == "tip" ? tip_color : note_color));
+			p_rt->push_color(admonition_color);
+			p_rt->push_font(doc_bold_font);
+
+			if (tag == "note") {
+				// Note block.
+				p_rt->add_image(note_icon, note_icon->get_width(), note_icon->get_height(), note_color * (EditorThemeManager::is_dark_theme() ? Color(1, 1, 1) : Color(3.92, 3.92, 3.92)));
+				p_rt->add_text(nbsp + TTR("Note:") + " ");
+			} else if (tag == "warning") {
+				// Warning block.
+				// The source icon is already colored, so don't tint it further.
+				p_rt->add_image(warning_icon, warning_icon->get_width(), warning_icon->get_height());
+				p_rt->add_text(nbsp + TTR("Warning:") + " ");
+			} else if (tag == "important") {
+				// Important block.
+				// The source icon is already colored, adjust it to match text color.
+				p_rt->add_image(important_icon, important_icon->get_width(), important_icon->get_height(), important_color / warning_color);
+				p_rt->add_text(nbsp + TTR("Important:") + " ");
+			} else if (tag == "tip") {
+				// Tip block.
+				// The source icon is already colored, adjust it to match text color.
+				p_rt->add_image(tip_icon, tip_icon->get_width(), tip_icon->get_height(), Color(2.68, 1, 1.69) * tip_color);
+				p_rt->add_text(nbsp + TTR("Tip:") + " ");
+			}
+
+			p_rt->pop(); // font
+			pos = brk_end + 1;
+			tag_stack.push_front(tag);
 		} else if (tag == "kbd") {
 			int end_pos = bbcode.find("[/kbd]", brk_end + 1);
 			if (end_pos < 0) {
@@ -3113,7 +3158,7 @@ void EditorHelp::_gen_doc_thread(void *p_udata) {
 }
 
 void EditorHelp::_gen_extensions_docs() {
-	if (_cleaned_up) {
+	if (_exiting.is_set()) {
 		return;
 	}
 
@@ -3129,8 +3174,8 @@ static void _load_script_doc_cache(bool p_changes) {
 }
 
 void EditorHelp::load_script_doc_cache() {
-	if (_cleaned_up) {
-		return;
+	if (_exiting.is_set()) {
+		return; // This deferred call can run after the editor is deleted.
 	}
 
 	if (!ProjectSettings::get_singleton()->is_project_loaded()) {
@@ -3207,8 +3252,8 @@ static void _regenerate_script_doc_cache(bool p_changes) {
 }
 
 void EditorHelp::regenerate_script_doc_cache() {
-	if (_cleaned_up) {
-		return;
+	if (_exiting.is_set()) {
+		return; // This deferred call can run after the editor is deleted.
 	}
 
 	if (EditorFileSystem::get_singleton()->is_scanning()) {
@@ -3219,12 +3264,29 @@ void EditorHelp::regenerate_script_doc_cache() {
 
 	_wait_for_thread(worker_thread);
 	_wait_for_thread(loader_thread);
+	_regenerating_script_docs.set();
 	loader_thread.start(_regen_script_doc_thread, EditorFileSystem::get_singleton()->get_filesystem());
+}
+
+// Must be called before EditorFileSystem frees the directories that loader_thread reads.
+void EditorHelp::stop_script_doc_regeneration() {
+	_exiting.set();
+
+	while (_regenerating_script_docs.is_set()) {
+		// The script being loaded may need the main thread, so sync pending work.
+		OS::get_singleton()->delay_usec(1000);
+		RenderingServer::get_singleton()->sync();
+		MessageQueue::get_singleton()->flush();
+	}
 }
 
 // Runs on worker_thread since it writes to DocData.
 void EditorHelp::_finish_regen_script_doc_thread(void *p_udata) {
 	loader_thread.wait_to_finish();
+	if (_exiting.is_set()) {
+		return; // The docs may be incomplete, so don't mark them as loaded.
+	}
+
 	_process_postponed_docs();
 	_script_docs_loaded.set();
 
@@ -3249,6 +3311,7 @@ void EditorHelp::_regen_script_doc_thread(void *p_udata) {
 	// All ResourceLoader::load() calls are done, so we can no longer deadlock with main thread.
 	// Switch to back to worker_thread from loader_thread to resynchronize access to DocData.
 	worker_thread.start(_finish_regen_script_doc_thread, nullptr);
+	_regenerating_script_docs.clear();
 }
 
 void EditorHelp::_reload_scripts_documentation(EditorFileSystemDirectory *p_dir) {
@@ -3258,6 +3321,10 @@ void EditorHelp::_reload_scripts_documentation(EditorFileSystemDirectory *p_dir)
 	}
 
 	for (int i = 0; i < p_dir->get_file_count(); i++) {
+		if (_exiting.is_set()) {
+			return;
+		}
+
 		if (ClassDB::is_parent_class(p_dir->get_file_type(i), SNAME("Script"))) {
 			Ref<Script> scr = ResourceLoader::load(p_dir->get_file_path(i));
 			if (scr.is_valid()) {
@@ -3296,7 +3363,7 @@ void EditorHelp::save_script_doc_cache() {
 }
 
 void EditorHelp::generate_doc(bool p_use_cache, bool p_use_script_cache) {
-	if (_cleaned_up) {
+	if (_exiting.is_set()) {
 		return;
 	}
 
@@ -3323,11 +3390,6 @@ void EditorHelp::generate_doc(bool p_use_cache, bool p_use_script_cache) {
 	}
 }
 
-void EditorHelp::_toggle_files_pressed() {
-	ScriptEditor::get_singleton()->toggle_files_panel();
-	update_toggle_files_button();
-}
-
 void EditorHelp::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_POSTINITIALIZE: {
@@ -3345,6 +3407,9 @@ void EditorHelp::_notification(int p_what) {
 				need_update = true;
 			}
 #endif
+			if (!need_update && EditorSettings::get_singleton()->check_changed_settings_in_group("text_editor/help/show_property_setters_and_getters")) {
+				need_update = true;
+			}
 			if (!need_update) {
 				break;
 			}
@@ -3365,14 +3430,12 @@ void EditorHelp::_notification(int p_what) {
 
 				_class_desc_resized(true);
 			}
-			update_toggle_files_button();
 		} break;
 
 		case NOTIFICATION_VISIBILITY_CHANGED: {
 			if (update_pending && is_visible_in_tree()) {
 				_update_doc();
 			}
-			update_toggle_files_button();
 		} break;
 
 		case NOTIFICATION_TRANSLATION_CHANGED: {
@@ -3385,11 +3448,7 @@ void EditorHelp::_notification(int p_what) {
 			} else {
 				update_pending = true;
 			}
-			[[fallthrough]];
 		}
-		case NOTIFICATION_LAYOUT_DIRECTION_CHANGED: {
-			update_toggle_files_button();
-		} break;
 	}
 }
 
@@ -3412,7 +3471,7 @@ void EditorHelp::update_doc() {
 
 void EditorHelp::trigger_history_save_on_navigate() {
 	if (_need_save_new_history()) {
-		emit_signal(SNAME("_request_save_new_history"), get_state());
+		call_on_all_layout_pending_finished(callable_mp(this, &EditorHelp::_emit_request_save_new_history).bind(get_state()));
 		if (ScriptEditorNavigationMarker::get_singleton()->is_locating()) {
 			ScriptEditorNavigationMarker::get_singleton()->locate_end();
 		}
@@ -3426,7 +3485,7 @@ Dictionary EditorHelp::get_state() {
 }
 
 void EditorHelp::cleanup_doc() {
-	_cleaned_up = true;
+	_exiting.set();
 	_wait_for_thread();
 	memdelete(doc);
 	doc = nullptr;
@@ -3476,15 +3535,6 @@ void EditorHelp::set_scroll(int p_scroll) {
 	class_desc->get_v_scroll_bar()->set_value(p_scroll);
 }
 
-void EditorHelp::update_toggle_files_button() {
-	if (is_layout_rtl()) {
-		toggle_files_button->set_button_icon(get_editor_theme_icon(ScriptEditor::get_singleton()->is_files_panel_toggled() ? SNAME("Forward") : SNAME("Back")));
-	} else {
-		toggle_files_button->set_button_icon(get_editor_theme_icon(ScriptEditor::get_singleton()->is_files_panel_toggled() ? SNAME("Back") : SNAME("Forward")));
-	}
-	toggle_files_button->set_tooltip_text(vformat("%s (%s)", TTR("Toggle Files Panel"), ED_GET_SHORTCUT("script_editor/toggle_files_panel")->get_as_text()));
-}
-
 void EditorHelp::_bind_methods() {
 	ClassDB::bind_method("_class_list_select", &EditorHelp::_class_list_select);
 	ClassDB::bind_method("_request_help", &EditorHelp::_request_help);
@@ -3513,7 +3563,6 @@ EditorHelp::EditorHelp() {
 
 	class_desc->connect(SceneStringName(finished), callable_mp(this, &EditorHelp::_class_desc_finished));
 	class_desc->connect("meta_clicked", callable_mp(this, &EditorHelp::_class_desc_select));
-	class_desc->connect(SceneStringName(gui_input), callable_mp(this, &EditorHelp::_class_desc_input));
 	class_desc->connect(SceneStringName(resized), callable_mp(this, &EditorHelp::_class_desc_resized).bind(false));
 
 	// Added second so it opens at the bottom so it won't offset the entire widget.
@@ -3521,18 +3570,6 @@ EditorHelp::EditorHelp() {
 	add_child(find_bar);
 	find_bar->hide();
 	find_bar->set_rich_text_label(class_desc);
-
-	status_bar = memnew(HBoxContainer);
-	add_child(status_bar);
-	status_bar->set_h_size_flags(SIZE_EXPAND_FILL);
-	status_bar->set_custom_minimum_size(Size2(0, 24 * EDSCALE));
-
-	toggle_files_button = memnew(Button);
-	toggle_files_button->set_theme_type_variation(SceneStringName(FlatButton));
-	toggle_files_button->set_accessibility_name(TTRC("Scripts"));
-	toggle_files_button->set_tooltip_auto_translate_mode(AUTO_TRANSLATE_MODE_DISABLED);
-	toggle_files_button->connect(SceneStringName(pressed), callable_mp(this, &EditorHelp::_toggle_files_pressed));
-	status_bar->add_child(toggle_files_button);
 
 	class_desc->set_selection_enabled(true);
 	class_desc->set_context_menu_enabled(true);
@@ -4275,7 +4312,7 @@ void EditorHelpBit::_update_labels() {
 		} else {
 			content->push_meta("open-file:" + help_data.resource_path, RichTextLabel::META_UNDERLINE_ON_HOVER);
 			content->add_image(get_editor_theme_icon(SNAME("Filesystem")));
-			content->add_text(nbsp + TTR("Open in File Manager"));
+			content->add_text(nbsp + OS::get_singleton()->get_platform_string(OS::PLATFORM_STRING_FILE_MANAGER_OPEN));
 			content->pop(); // meta
 		}
 	}
@@ -4337,7 +4374,7 @@ void EditorHelpBit::_go_to_url(const String &p_what) {
 
 void EditorHelpBit::_go_to_help(const String &p_what) {
 	if (ScriptEditor::get_singleton()) {
-		EditorNode::get_singleton()->get_editor_main_screen()->select(EditorMainScreen::EDITOR_SCRIPT);
+		ScriptEditor::get_singleton()->focus_editor();
 		ScriptEditor::get_singleton()->goto_help(p_what);
 	} else {
 		_go_to_url(p_what);
@@ -4922,6 +4959,11 @@ void EditorHelpBit::update_content_height() {
 	content->set_custom_minimum_size(Size2(content->get_custom_minimum_size().x, CLAMP(content_height, content_min_height, content_max_height)));
 }
 
+void EditorHelpBit::override_custom_minimum_width(float p_min_width) {
+	title->set_custom_minimum_size(Size2(p_min_width, title->get_custom_minimum_size().y));
+	content->set_custom_minimum_size(Size2(p_min_width, content->get_custom_minimum_size().y));
+}
+
 EditorHelpBit::EditorHelpBit(
 		const String &p_symbol,
 		const String &p_prologue,
@@ -5058,7 +5100,8 @@ Control *EditorHelpBitTooltip::make_tooltip(
 		const String &p_symbol,
 		const String &p_prologue,
 		bool p_use_class_prefix,
-		bool p_shortcut) {
+		bool p_shortcut,
+		const String &p_diagnostics) {
 	ERR_FAIL_NULL_V(p_target, _make_invisible_control());
 
 	// Show the custom tooltip only if it is not already visible.
@@ -5068,14 +5111,26 @@ Control *EditorHelpBitTooltip::make_tooltip(
 		return _make_invisible_control();
 	}
 
-	EditorHelpBit *help_bit = memnew(EditorHelpBit(p_symbol, p_prologue, p_use_class_prefix, false, true));
-
 	EditorHelpBitTooltip *tooltip = memnew(EditorHelpBitTooltip(p_target, p_shortcut));
-	help_bit->connect("request_hide", callable_mp(static_cast<Node *>(tooltip), &Node::queue_free));
-	tooltip->add_child(help_bit);
+
+	bool has_diagnostics = !p_diagnostics.is_empty();
+	bool has_doc_tooltip = !p_symbol.is_empty() || !p_prologue.is_empty();
+
+	if (has_diagnostics) {
+		tooltip->diagnostics_label->set_text(p_diagnostics);
+	} else {
+		tooltip->diagnostics_label->hide();
+	}
+
+	if (has_doc_tooltip) {
+		EditorHelpBit *help_bit = memnew(EditorHelpBit(p_symbol, p_prologue, p_use_class_prefix, false, true));
+		help_bit->connect("request_hide", callable_mp(static_cast<Node *>(tooltip), &Node::queue_free));
+		tooltip->vbox->add_child(help_bit);
+		help_bit->update_content_height();
+	}
+
 	p_target->add_child(tooltip);
 
-	help_bit->update_content_height();
 	if (tooltip->is_shortcut_pressed()) {
 		tooltip->_shortcut_pressed(p_target);
 	} else {
@@ -5136,6 +5191,18 @@ EditorHelpBitTooltip::EditorHelpBitTooltip(Control *p_target, bool p_shortcut) {
 	_is_shortcut_pressed = p_shortcut;
 
 	set_theme_type_variation("TooltipPanel");
+
+	diagnostics_label = memnew(RichTextLabel);
+	diagnostics_label->set_theme_type_variation("EditorHelpBitTooltipTitle");
+	diagnostics_label->set_custom_minimum_size(Size2(640 * EDSCALE, 0)); // GH-93031. Set the minimum width even if `fit_content` is true.
+	diagnostics_label->set_fit_content(true);
+	diagnostics_label->set_context_menu_enabled(false);
+	diagnostics_label->set_use_bbcode(true);
+
+	vbox = memnew(VBoxContainer);
+	vbox->add_child(diagnostics_label);
+
+	add_child(vbox);
 
 	timer = memnew(Timer);
 	timer->set_wait_time(0.25);
@@ -5337,7 +5404,6 @@ FindBar::FindBar() {
 	find_prev->set_disabled(results_count < 1);
 	find_prev->set_tooltip_text(TTR("Previous Match"));
 	add_child(find_prev);
-	find_prev->set_focus_mode(FOCUS_ACCESSIBILITY);
 	find_prev->connect(SceneStringName(pressed), callable_mp(this, &FindBar::search_prev));
 
 	find_next = memnew(Button);
@@ -5345,7 +5411,6 @@ FindBar::FindBar() {
 	find_next->set_disabled(results_count < 1);
 	find_next->set_tooltip_text(TTR("Next Match"));
 	add_child(find_next);
-	find_next->set_focus_mode(FOCUS_ACCESSIBILITY);
 	find_next->connect(SceneStringName(pressed), callable_mp(this, &FindBar::search_next));
 
 	hide_button = memnew(Button);

@@ -83,7 +83,11 @@ XrSpatialCapabilityConfigurationBaseHeaderEXT *OpenXRSpatialCapabilityConfigurat
 			plane_enabled_components.push_back(XR_SPATIAL_COMPONENT_TYPE_POLYGON_2D_EXT);
 		}
 		if (get_supports_labels()) {
-			plane_enabled_components.push_back(XR_SPATIAL_COMPONENT_TYPE_PLANE_SEMANTIC_LABEL_EXT);
+			if (capability->is_semantics_label2_supported()) {
+				plane_enabled_components.push_back(XR_SPATIAL_COMPONENT_TYPE_PLANE_SEMANTIC_LABEL2_EXT);
+			} else {
+				plane_enabled_components.push_back(XR_SPATIAL_COMPONENT_TYPE_PLANE_SEMANTIC_LABEL_EXT);
+			}
 		}
 
 		// Set up our enabled components.
@@ -124,7 +128,10 @@ bool OpenXRSpatialCapabilityConfigurationPlaneTracking::get_supports_labels() {
 		OpenXRSpatialEntityExtension *se_extension = OpenXRSpatialEntityExtension::get_singleton();
 		ERR_FAIL_NULL_V(se_extension, false);
 
-		supports_labels = se_extension->supports_component_type(XR_SPATIAL_CAPABILITY_PLANE_TRACKING_EXT, XR_SPATIAL_COMPONENT_TYPE_PLANE_SEMANTIC_LABEL_EXT) ? 1 : 0;
+		OpenXRSpatialPlaneTrackingCapability *capability = OpenXRSpatialPlaneTrackingCapability::get_singleton();
+		ERR_FAIL_NULL_V(capability, false);
+
+		supports_labels = se_extension->supports_component_type(XR_SPATIAL_CAPABILITY_PLANE_TRACKING_EXT, capability->is_semantics_label2_supported() ? XR_SPATIAL_COMPONENT_TYPE_PLANE_SEMANTIC_LABEL2_EXT : XR_SPATIAL_COMPONENT_TYPE_PLANE_SEMANTIC_LABEL_EXT) ? 1 : 0;
 	}
 
 	return supports_labels == 1;
@@ -211,6 +218,12 @@ Transform3D OpenXRSpatialComponentPolygon2DList::get_transform(int64_t p_index) 
 	return openxr_api->transform_from_pose(polygon2d_data[p_index].origin);
 }
 
+XrSpatialBufferIdEXT OpenXRSpatialComponentPolygon2DList::get_vertex_buffer_id(int64_t p_index) const {
+	ERR_FAIL_INDEX_V(p_index, polygon2d_data.size(), XR_NULL_SPATIAL_BUFFER_ID_EXT);
+
+	return polygon2d_data[p_index].vertexBuffer.bufferId;
+}
+
 PackedVector2Array OpenXRSpatialComponentPolygon2DList::get_vertices(RID p_snapshot, int64_t p_index) const {
 	ERR_FAIL_INDEX_V(p_index, polygon2d_data.size(), PackedVector2Array());
 
@@ -239,6 +252,8 @@ void OpenXRSpatialComponentPlaneSemanticLabelList::_bind_methods() {
 	BIND_ENUM_CONSTANT(PLANE_SEMANTIC_LABEL_WALL);
 	BIND_ENUM_CONSTANT(PLANE_SEMANTIC_LABEL_CEILING);
 	BIND_ENUM_CONSTANT(PLANE_SEMANTIC_LABEL_TABLE);
+	BIND_ENUM_CONSTANT(PLANE_SEMANTIC_LABEL_DOOR);
+	BIND_ENUM_CONSTANT(PLANE_SEMANTIC_LABEL_WINDOW);
 }
 
 void OpenXRSpatialComponentPlaneSemanticLabelList::set_capacity(uint32_t p_capacity) {
@@ -249,16 +264,32 @@ void OpenXRSpatialComponentPlaneSemanticLabelList::set_capacity(uint32_t p_capac
 }
 
 XrSpatialComponentTypeEXT OpenXRSpatialComponentPlaneSemanticLabelList::get_component_type() const {
-	return XR_SPATIAL_COMPONENT_TYPE_PLANE_SEMANTIC_LABEL_EXT;
+	OpenXRSpatialPlaneTrackingCapability *capability = OpenXRSpatialPlaneTrackingCapability::get_singleton();
+	ERR_FAIL_NULL_V(capability, XR_SPATIAL_COMPONENT_TYPE_MAX_ENUM_EXT);
+
+	if (capability->is_semantics_label2_supported()) {
+		return XR_SPATIAL_COMPONENT_TYPE_PLANE_SEMANTIC_LABEL2_EXT;
+	} else {
+		return XR_SPATIAL_COMPONENT_TYPE_PLANE_SEMANTIC_LABEL_EXT;
+	}
 }
 
 void *OpenXRSpatialComponentPlaneSemanticLabelList::get_structure_data(void *p_next) {
+	OpenXRSpatialPlaneTrackingCapability *capability = OpenXRSpatialPlaneTrackingCapability::get_singleton();
+	ERR_FAIL_NULL_V(capability, nullptr);
+
+	if (capability->is_semantics_label2_supported()) {
+		plane_semantic_label_list.type = XR_TYPE_SPATIAL_COMPONENT_PLANE_SEMANTIC_LABEL2_LIST_EXT;
+	} else {
+		plane_semantic_label_list.type = XR_TYPE_SPATIAL_COMPONENT_PLANE_SEMANTIC_LABEL_LIST_EXT;
+	}
+
 	plane_semantic_label_list.next = p_next;
 	return &plane_semantic_label_list;
 }
 
-XrSpatialPlaneSemanticLabelEXT OpenXRSpatialComponentPlaneSemanticLabelList::get_plane_semantic_label(int64_t p_index) const {
-	ERR_FAIL_INDEX_V(p_index, plane_semantic_label_data.size(), XR_SPATIAL_PLANE_SEMANTIC_LABEL_MAX_ENUM_EXT);
+XrSpatialPlaneSemanticLabel2EXT OpenXRSpatialComponentPlaneSemanticLabelList::get_plane_semantic_label(int64_t p_index) const {
+	ERR_FAIL_INDEX_V(p_index, plane_semantic_label_data.size(), XR_SPATIAL_PLANE_SEMANTIC_LABEL_2EXT_MAX_ENUM_EXT);
 
 	return plane_semantic_label_data[p_index];
 }
@@ -287,6 +318,8 @@ void OpenXRPlaneTracker::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("clear_mesh_data"), &OpenXRPlaneTracker::clear_mesh_data);
 
 	ClassDB::bind_method(D_METHOD("get_mesh_offset"), &OpenXRPlaneTracker::get_mesh_offset);
+	ClassDB::bind_method(D_METHOD("get_vertices"), &OpenXRPlaneTracker::get_vertices);
+	ClassDB::bind_method(D_METHOD("get_indices"), &OpenXRPlaneTracker::get_indices);
 	ClassDB::bind_method(D_METHOD("get_mesh"), &OpenXRPlaneTracker::get_mesh);
 #ifndef PHYSICS_3D_DISABLED
 	ClassDB::bind_method(D_METHOD("get_shape", "thickness"), &OpenXRPlaneTracker::get_shape, DEFVAL(0.01));
@@ -335,6 +368,10 @@ String OpenXRPlaneTracker::get_plane_label() const {
 }
 
 void OpenXRPlaneTracker::set_mesh_data(const Transform3D &p_origin, const PackedVector2Array &p_vertices, const PackedInt32Array &p_indices) {
+	set_mesh_data_with_buffer_ids(p_origin, p_vertices, p_indices, XR_NULL_SPATIAL_BUFFER_ID_EXT, XR_NULL_SPATIAL_BUFFER_ID_EXT);
+}
+
+void OpenXRPlaneTracker::set_mesh_data_with_buffer_ids(const Transform3D &p_origin, const PackedVector2Array &p_vertices, const PackedInt32Array &p_indices, XrSpatialBufferIdEXT p_vertex_buffer_id, XrSpatialBufferIdEXT p_index_buffer_id) {
 	if (p_vertices.size() < 3) {
 		if (mesh.has_mesh_data) {
 			clear_mesh_data();
@@ -348,15 +385,18 @@ void OpenXRPlaneTracker::set_mesh_data(const Transform3D &p_origin, const Packed
 
 		if (mesh.vertices.size() != p_vertices.size()) {
 			has_changed = true;
+		} else if (p_vertex_buffer_id != XR_NULL_SPATIAL_BUFFER_ID_EXT) {
+			has_changed = true;
 		} else {
 			// Compare the vertices with a bit of margin, we ignore small jittering on vertices.
 			for (uint32_t i = 0; i < p_vertices.size() && !has_changed; i++) {
 				const Vector2 &a = p_vertices[i];
 				const Vector2 &b = mesh.vertices[i];
-				has_changed = (Math::abs(a.x - b.x) > 0.001) || (Math::abs(a.y - b.y) > 0.001);
+				has_changed = !a.is_equal_approx(b);
 			}
 		}
 		if (has_changed) {
+			vertex_buffer_id = p_vertex_buffer_id;
 			mesh.vertices = p_vertices;
 		}
 
@@ -370,6 +410,7 @@ void OpenXRPlaneTracker::set_mesh_data(const Transform3D &p_origin, const Packed
 			// assume we don't need to rerun this.
 			if (has_changed || mesh.indices.size() != count) {
 				has_changed = true;
+				index_buffer_id = XR_NULL_SPATIAL_BUFFER_ID_EXT;
 
 				int offset = 1;
 				mesh.indices.resize(count);
@@ -383,12 +424,15 @@ void OpenXRPlaneTracker::set_mesh_data(const Transform3D &p_origin, const Packed
 		} else {
 			if (mesh.indices.size() != p_indices.size()) {
 				has_changed = true;
+			} else if (p_index_buffer_id != XR_NULL_SPATIAL_BUFFER_ID_EXT) {
+				has_changed = true;
 			} else {
 				for (uint32_t i = 0; i < p_indices.size() && !has_changed; i++) {
 					has_changed = mesh.indices[i] != p_indices[i];
 				}
 			}
 			if (has_changed) {
+				index_buffer_id = p_index_buffer_id;
 				mesh.indices = p_indices;
 			}
 		}
@@ -409,6 +453,9 @@ void OpenXRPlaneTracker::clear_mesh_data() {
 #ifndef PHYSICS_3D_DISABLED
 	mesh.shape3d.unref();
 #endif
+
+	vertex_buffer_id = XR_NULL_SPATIAL_BUFFER_ID_EXT;
+	index_buffer_id = XR_NULL_SPATIAL_BUFFER_ID_EXT;
 
 	if (mesh.has_mesh_data) {
 		mesh.has_mesh_data = false;
@@ -599,6 +646,10 @@ OpenXRSpatialPlaneTrackingCapability::~OpenXRSpatialPlaneTrackingCapability() {
 void OpenXRSpatialPlaneTrackingCapability::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("is_supported"), &OpenXRSpatialPlaneTrackingCapability::is_supported);
 	ClassDB::bind_method(D_METHOD("start_entity_discovery", "spatial_context", "component_data", "next_snapshot_create", "next_snapshot_query", "user_callback"), &OpenXRSpatialPlaneTrackingCapability::start_entity_discovery, DEFVAL(Variant()), DEFVAL(Variant()), DEFVAL(Callable()));
+
+	ClassDB::bind_method(D_METHOD("get_built_in_tracking_state"), &OpenXRSpatialPlaneTrackingCapability::get_built_in_tracking_state);
+	ClassDB::bind_method(D_METHOD("start_built_in_tracking"), &OpenXRSpatialPlaneTrackingCapability::start_built_in_tracking);
+	ClassDB::bind_method(D_METHOD("stop_built_in_tracking", "clear_trackers"), &OpenXRSpatialPlaneTrackingCapability::stop_built_in_tracking, DEFVAL(true));
 }
 
 HashMap<String, bool *> OpenXRSpatialPlaneTrackingCapability::get_requested_extensions(XrVersion p_version) {
@@ -606,6 +657,7 @@ HashMap<String, bool *> OpenXRSpatialPlaneTrackingCapability::get_requested_exte
 
 	if (GLOBAL_GET_CACHED(bool, "xr/openxr/extensions/spatial_entity/enabled") && GLOBAL_GET_CACHED(bool, "xr/openxr/extensions/spatial_entity/enable_plane_tracking")) {
 		request_extensions[XR_EXT_SPATIAL_PLANE_TRACKING_EXTENSION_NAME] = &spatial_plane_tracking_ext;
+		request_extensions[XR_EXT_SPATIAL_PLANE_SEMANTIC_LABEL2_EXTENSION_NAME] = &spatial_plane_semantics_label2_supported;
 	}
 
 	return request_extensions;
@@ -628,8 +680,8 @@ void OpenXRSpatialPlaneTrackingCapability::on_session_created(const XrSession p_
 	se_extension->connect(SNAME("spatial_discovery_recommended"), callable_mp(this, &OpenXRSpatialPlaneTrackingCapability::_on_spatial_discovery_recommended));
 
 	if (GLOBAL_GET_CACHED(bool, "xr/openxr/extensions/spatial_entity/enable_builtin_plane_detection")) {
-		// Start by creating our spatial context
-		_create_spatial_context();
+		// Start our built in tracking.
+		start_built_in_tracking();
 	}
 }
 
@@ -641,22 +693,9 @@ void OpenXRSpatialPlaneTrackingCapability::on_session_destroyed() {
 
 	OpenXRSpatialEntityExtension *se_extension = OpenXRSpatialEntityExtension::get_singleton();
 	ERR_FAIL_NULL(se_extension);
-	XRServer *xr_server = XRServer::get_singleton();
-	ERR_FAIL_NULL(xr_server);
 
-	// Free and unregister our anchors
-	for (const KeyValue<RID, HashMap<XrSpatialEntityIdEXT, Ref<OpenXRPlaneTracker>>> &planes : plane_trackers) {
-		for (const KeyValue<XrSpatialEntityIdEXT, Ref<OpenXRPlaneTracker>> &plane_tracker : planes.value) {
-			xr_server->remove_tracker(plane_tracker.value);
-		}
-	}
-	plane_trackers.clear();
-
-	// Free our spatial context
-	if (spatial_context.is_valid()) {
-		se_extension->free_spatial_context(spatial_context);
-		spatial_context = RID();
-	}
+	// Stop our built in tracking (if applicable), this will also clean up any planes previously detected.
+	stop_built_in_tracking();
 
 	se_extension->disconnect(SNAME("spatial_discovery_recommended"), callable_mp(this, &OpenXRSpatialPlaneTrackingCapability::_on_spatial_discovery_recommended));
 }
@@ -741,6 +780,69 @@ bool OpenXRSpatialPlaneTrackingCapability::is_supported() {
 	return spatial_plane_tracking_supported;
 }
 
+bool OpenXRSpatialPlaneTrackingCapability::is_semantics_label2_supported() {
+	return spatial_plane_tracking_supported && spatial_plane_semantics_label2_supported;
+}
+
+bool OpenXRSpatialPlaneTrackingCapability::start_built_in_tracking() {
+	ERR_FAIL_COND_V(builtin_tracking_state > 0, false);
+
+	builtin_tracking_state = OpenXRSpatialEntityExtension::TrackingState::TRACKING_SETTING_UP;
+
+	// Start by creating our spatial context
+	built_in_future = _create_spatial_context();
+	if (built_in_future.is_null()) {
+		builtin_tracking_state = OpenXRSpatialEntityExtension::TrackingState::TRACKING_SETUP_FAILED;
+		return false;
+	}
+
+	return true;
+}
+
+void OpenXRSpatialPlaneTrackingCapability::stop_built_in_tracking(bool p_clear_trackers) {
+	// Reset our tracking state
+	builtin_tracking_state = OpenXRSpatialEntityExtension::TrackingState::TRACKING_NOT_ACTIVE;
+
+	// Cancel any discovery query
+	if (discovery_query_result.is_valid()) {
+		if (discovery_query_result->get_status() == OpenXRFutureResult::RESULT_RUNNING) {
+			discovery_query_result->cancel_future();
+		}
+
+		discovery_query_result.unref();
+	}
+
+	// If we have our future object, clean it up.
+	if (built_in_future.is_valid()) {
+		if (built_in_future->get_status() == OpenXRFutureResult::RESULT_RUNNING) {
+			built_in_future->cancel_future();
+		}
+
+		built_in_future.unref();
+	}
+
+	// Free our spatial context
+	if (spatial_context.is_valid()) {
+		OpenXRSpatialEntityExtension *se_extension = OpenXRSpatialEntityExtension::get_singleton();
+		ERR_FAIL_NULL(se_extension);
+
+		if (p_clear_trackers && plane_trackers.has(spatial_context)) {
+			XRServer *xr_server = XRServer::get_singleton();
+			ERR_FAIL_NULL(xr_server);
+
+			// Free and unregister our anchors
+			HashMap<XrSpatialEntityIdEXT, Ref<OpenXRPlaneTracker>> &planes = plane_trackers[spatial_context];
+			for (const KeyValue<XrSpatialEntityIdEXT, Ref<OpenXRPlaneTracker>> &plane_tracker : planes) {
+				xr_server->remove_tracker(plane_tracker.value);
+			}
+			plane_trackers.erase(spatial_context);
+		}
+
+		se_extension->free_spatial_context(spatial_context);
+		spatial_context = RID();
+	}
+}
+
 ////////////////////////////////////////////////////////////////////////////
 // Discovery logic
 Ref<OpenXRFutureResult> OpenXRSpatialPlaneTrackingCapability::_create_spatial_context() {
@@ -753,12 +855,36 @@ Ref<OpenXRFutureResult> OpenXRSpatialPlaneTrackingCapability::_create_spatial_co
 	plane_configuration.instantiate();
 	capability_configurations.push_back(plane_configuration);
 
-	return se_extension->create_spatial_context(capability_configurations, nullptr, callable_mp(this, &OpenXRSpatialPlaneTrackingCapability::_on_spatial_context_created));
+	return se_extension->create_spatial_context(capability_configurations, nullptr, callable_mp(this, &OpenXRSpatialPlaneTrackingCapability::_on_spatial_context_created), callable_mp(this, &OpenXRSpatialPlaneTrackingCapability::_on_spatial_context_creation_failed));
 }
 
 void OpenXRSpatialPlaneTrackingCapability::_on_spatial_context_created(RID p_spatial_context) {
+	builtin_tracking_state = OpenXRSpatialEntityExtension::TrackingState::TRACKING_ENABLED;
 	spatial_context = p_spatial_context;
 	need_discovery = true;
+
+	// We don't need our future anymore.
+	built_in_future.unref();
+}
+
+void OpenXRSpatialPlaneTrackingCapability::_on_spatial_context_creation_failed(int p_xr_result, bool p_is_completion_failure) {
+	XrResult result = XrResult(p_xr_result);
+
+	switch (result) {
+		case XR_ERROR_PERMISSION_INSUFFICIENT:
+			builtin_tracking_state = OpenXRSpatialEntityExtension::TrackingState::TRACKING_NO_PERMISSION;
+			break;
+		case XR_ERROR_SPATIAL_CAPABILITY_UNSUPPORTED_EXT:
+			builtin_tracking_state = OpenXRSpatialEntityExtension::TrackingState::TRACKING_UNSUPPORTED_CAPABILITY;
+			break;
+		// We may wish to support additional error codes that are likely here.
+		default:
+			builtin_tracking_state = OpenXRSpatialEntityExtension::TrackingState::TRACKING_SETUP_FAILED;
+			break;
+	}
+
+	// We don't need our future anymore.
+	built_in_future.unref();
 }
 
 void OpenXRSpatialPlaneTrackingCapability::_on_spatial_discovery_recommended(RID p_spatial_context) {
@@ -878,9 +1004,16 @@ void OpenXRSpatialPlaneTrackingCapability::_process_snapshot(RID p_snapshot, RID
 					}
 
 					if (mesh2d_list.is_valid()) {
-						plane_tracker->set_mesh_data(mesh2d_list->get_transform(i), mesh2d_list->get_vertices(p_snapshot, i), mesh2d_list->get_indices(p_snapshot, i));
+						XrSpatialBufferIdEXT vertex_buffer_id = mesh2d_list->get_vertex_buffer_id(i);
+						XrSpatialBufferIdEXT index_buffer_id = mesh2d_list->get_index_buffer_id(i);
+						if (plane_tracker->get_vertex_buffer_id() != vertex_buffer_id || plane_tracker->get_index_buffer_id() != index_buffer_id) {
+							plane_tracker->set_mesh_data_with_buffer_ids(mesh2d_list->get_transform(i), mesh2d_list->get_vertices(p_snapshot, i), mesh2d_list->get_indices(p_snapshot, i), vertex_buffer_id, index_buffer_id);
+						}
 					} else if (poly2d_list.is_valid()) {
-						plane_tracker->set_mesh_data(poly2d_list->get_transform(i), poly2d_list->get_vertices(p_snapshot, i));
+						XrSpatialBufferIdEXT vertex_buffer_id = poly2d_list->get_vertex_buffer_id(i);
+						if (plane_tracker->get_vertex_buffer_id() != vertex_buffer_id || plane_tracker->get_index_buffer_id() != XR_NULL_SPATIAL_BUFFER_ID_EXT) {
+							plane_tracker->set_mesh_data_with_buffer_ids(poly2d_list->get_transform(i), poly2d_list->get_vertices(p_snapshot, i), PackedInt32Array(), vertex_buffer_id, XR_NULL_SPATIAL_BUFFER_ID_EXT);
+						}
 					} else {
 						// Just in case we set this before.
 						plane_tracker->clear_mesh_data();
@@ -888,20 +1021,26 @@ void OpenXRSpatialPlaneTrackingCapability::_process_snapshot(RID p_snapshot, RID
 
 					if (label_list.is_valid()) {
 						switch (label_list->get_plane_semantic_label(i)) {
-							case XR_SPATIAL_PLANE_SEMANTIC_LABEL_UNCATEGORIZED_EXT: {
+							case XR_SPATIAL_PLANE_SEMANTIC_LABEL2_UNCATEGORIZED_EXT: {
 								plane_tracker->set_plane_label("Uncategorized plane");
 							} break;
-							case XR_SPATIAL_PLANE_SEMANTIC_LABEL_FLOOR_EXT: {
+							case XR_SPATIAL_PLANE_SEMANTIC_LABEL2_FLOOR_EXT: {
 								plane_tracker->set_plane_label("Floor plane");
 							} break;
-							case XR_SPATIAL_PLANE_SEMANTIC_LABEL_WALL_EXT: {
+							case XR_SPATIAL_PLANE_SEMANTIC_LABEL2_WALL_EXT: {
 								plane_tracker->set_plane_label("Wall plane");
 							} break;
-							case XR_SPATIAL_PLANE_SEMANTIC_LABEL_CEILING_EXT: {
+							case XR_SPATIAL_PLANE_SEMANTIC_LABEL2_CEILING_EXT: {
 								plane_tracker->set_plane_label("Ceiling plane");
 							} break;
-							case XR_SPATIAL_PLANE_SEMANTIC_LABEL_TABLE_EXT: {
+							case XR_SPATIAL_PLANE_SEMANTIC_LABEL2_TABLE_EXT: {
 								plane_tracker->set_plane_label("Table plane");
+							} break;
+							case XR_SPATIAL_PLANE_SEMANTIC_LABEL2_DOOR_EXT: {
+								plane_tracker->set_plane_label("Door plane");
+							} break;
+							case XR_SPATIAL_PLANE_SEMANTIC_LABEL2_WINDOW_EXT: {
+								plane_tracker->set_plane_label("Window plane");
 							} break;
 							default: {
 								plane_tracker->set_plane_label("Unknown plane");

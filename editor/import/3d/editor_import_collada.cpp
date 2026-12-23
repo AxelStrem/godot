@@ -137,10 +137,7 @@ Error ColladaImport::_populate_skeleton(Skeleton3D *p_skeleton, Collada::Node *p
 
 	int id = r_bone++;
 	for (int i = 0; i < p_node->children.size(); i++) {
-		Error err = _populate_skeleton(p_skeleton, p_node->children[i], r_bone, id);
-		if (err) {
-			return err;
-		}
+		RETURN_IF_ERROR(_populate_skeleton(p_skeleton, p_node->children[i], r_bone, id));
 	}
 
 	return OK;
@@ -178,10 +175,7 @@ Error ColladaImport::_create_scene_skeletons(Collada::Node *p_node) {
 	}
 
 	for (int i = 0; i < p_node->children.size(); i++) {
-		Error err = _create_scene_skeletons(p_node->children[i]);
-		if (err) {
-			return err;
-		}
+		RETURN_IF_ERROR(_create_scene_skeletons(p_node->children[i]));
 	}
 	return OK;
 }
@@ -321,10 +315,7 @@ Error ColladaImport::_create_scene(Collada::Node *p_node, Node3D *p_parent) {
 	}
 
 	for (int i = 0; i < p_node->children.size(); i++) {
-		Error err = _create_scene(p_node->children[i], node);
-		if (err) {
-			return err;
-		}
+		RETURN_IF_ERROR(_create_scene(p_node->children[i], node));
 	}
 	return OK;
 }
@@ -1022,7 +1013,7 @@ Error ColladaImport::_create_mesh_surfaces(bool p_optimize, Ref<ImporterMesh> &p
 				Vector<float> tangents = d[Mesh::ARRAY_TANGENT];
 				for (int vert = 0; vert < normals.size(); vert++) {
 					Vector3 tan = Vector3(tangents[vert * 4 + 0], tangents[vert * 4 + 1], tangents[vert * 4 + 2]);
-					if (std::abs(tan.dot(normals[vert])) > 0.0001) {
+					if (Math::abs(tan.dot(normals[vert])) > 0.0001) {
 						// Tangent is not perpendicular to the normal, so we can't use compression.
 						mesh_flags &= ~RSE::ARRAY_FLAG_COMPRESS_ATTRIBUTES;
 					}
@@ -1321,10 +1312,7 @@ Error ColladaImport::_create_resources(Collada::Node *p_node, bool p_use_compres
 	}
 
 	for (int i = 0; i < p_node->children.size(); i++) {
-		Error err = _create_resources(p_node->children[i], p_use_compression);
-		if (err) {
-			return err;
-		}
+		RETURN_IF_ERROR(_create_resources(p_node->children[i], p_use_compression));
 	}
 	return OK;
 }

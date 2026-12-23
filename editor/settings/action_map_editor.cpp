@@ -189,6 +189,10 @@ void ActionMapEditor::_tree_button_pressed(Object *p_item, int p_column, int p_i
 			// Send removed action name
 			String name = item->get_meta("__name");
 			emit_signal(SNAME("action_removed"), name);
+
+			// Update the "Add" button in case the deleted action shares
+			// the same name as the new one.
+			_add_edit_text_changed(add_edit->get_text());
 		} break;
 		case ActionMapEditor::BUTTON_REMOVE_EVENT: {
 			// Remove event and send updated action
@@ -640,7 +644,6 @@ ActionMapEditor::ActionMapEditor() {
 	action_tree->set_column_expand(1, false);
 	action_tree->set_column_custom_minimum_width(1, 80 * EDSCALE);
 	action_tree->set_column_expand(2, false);
-	action_tree->set_column_custom_minimum_width(2, 50 * EDSCALE);
 	action_tree->connect("item_edited", callable_mp(this, &ActionMapEditor::_action_edited), CONNECT_DEFERRED);
 	action_tree->connect("item_activated", callable_mp(this, &ActionMapEditor::_tree_item_activated));
 	action_tree->connect("button_clicked", callable_mp(this, &ActionMapEditor::_tree_button_pressed));

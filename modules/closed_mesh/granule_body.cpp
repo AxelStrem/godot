@@ -56,7 +56,7 @@ void GranuleBody::_pose() {
 	if (plate_floor == -Math::INF && plate_lid == Math::INF) {
 		return;
 	}
-	for (Vec3d &v : mesh->vertices) {
+	for (Vec3d &v : mesh->vertices.write) {
 		const double height = plate_normal.dot(v);
 		v = v + plate_normal * (CLAMP(height, plate_floor, plate_lid) - height);
 	}
@@ -551,10 +551,10 @@ void GranuleBody::transform(const Transform3D &p_transform) {
 	ERR_FAIL_COND_MSG(!p_transform.is_finite() || !p_transform.basis.is_rotation(), "A GranuleBody can be turned and moved, but not scaled or mirrored.");
 	const Matrix3d turn = Matrix3d{ { _to_vec3d(p_transform.basis.get_column(0)), _to_vec3d(p_transform.basis.get_column(1)), _to_vec3d(p_transform.basis.get_column(2)) } }.orthonormalized();
 	const Vec3d origin = _to_vec3d(p_transform.origin);
-	for (Vec3d &position : state.positions) {
+	for (Vec3d &position : state.positions.write) {
 		position = turn * position + origin;
 	}
-	for (Matrix3f &rotation : state.rotations) {
+	for (Matrix3f &rotation : state.rotations.write) {
 		rotation = (turn * Matrix3d::from(rotation)).orthonormalized().to_float();
 	}
 	plate_normal = (turn * plate_normal).normalized();

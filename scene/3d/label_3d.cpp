@@ -363,7 +363,7 @@ void Label3D::_generate_glyph_surfaces(const Glyph &p_glyph, Vector2 &r_offset, 
 	// Store glyph size for external access
 	g_size = gl_sz;
 
-	if (gl_uv.size.x <= 2 || gl_uv.size.y <= 2) {
+	if (p_glyph.font_rid.is_valid() && tex.is_null()) {
 		g_size.x = p_glyph.advance * pixel_size * p_glyph.repeat;
 		g_size.y = 0.0;
 		r_offset.x += g_size.x; // Nothing to draw.

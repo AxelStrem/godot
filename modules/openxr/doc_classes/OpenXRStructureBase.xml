@@ -15,10 +15,24 @@
 			<description>
 			</description>
 		</method>
+		<method name="get_header">
+			<return type="int" />
+			<param index="0" name="next" type="int" />
+			<description>
+				Returns the structure pointer (any OpenXR structure that has an [code]XrStructureType[/code]) used for this structure. The pointer is valid as long as the instance exists.
+			</description>
+		</method>
 		<method name="get_structure_type">
 			<return type="int" />
 			<description>
 				Returns the structure type (OpenXR [code]XrStructureType[/code]) used for this structure.
+			</description>
+		</method>
+		<method name="has_structure_type">
+			<return type="bool" />
+			<param index="0" name="structure_type" type="int" />
+			<description>
+				Returns [code]true[/code] if this, or any of the structures added to our next chain, is of this structure type.
 			</description>
 		</method>
 	</methods>

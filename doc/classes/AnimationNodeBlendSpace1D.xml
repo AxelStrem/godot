@@ -7,6 +7,18 @@
 		A resource used by [AnimationNodeBlendTree].
 		[AnimationNodeBlendSpace1D] represents a virtual axis on which any type of [AnimationRootNode]s can be added using [method add_blend_point]. Outputs the linear blend of the two [AnimationRootNode]s adjacent to the current value.
 		You can set the extents of the axis with [member min_space] and [member max_space].
+
+		Optionally, signals can be used by setting an [AnimationNodeObserverBlendSpace] through [AnimationTree].
+		[codeblocks]
+		[gdscript]
+		var observer = tree.get("parameters/BlendSpace/observer")
+		observer.closest_point_changed.connect(on_closest_point_changed)
+		[/gdscript]
+		[csharp]
+		var observer = animationTree.Get("parameters/BlendSpace/observer").As&lt;AnimationNodeObserverBlendSpace&gt;();
+		observer.ClosestPointChanged += OnClosestPointChanged;
+		[/csharp]
+		[/codeblocks]
 	</description>
 	<tutorials>
 		<link title="Using AnimationTree">$DOCS_URL/tutorials/animation/animation_tree.html</link>
@@ -117,7 +129,7 @@
 			If [code]true[/code], sync mode is enabled (equivalent to [constant SYNC_MODE_INDEPENDENT]). This property is kept for backward compatibility.
 		</member>
 		<member name="sync_mode" type="int" setter="set_sync_mode" getter="get_sync_mode" enum="AnimationNodeBlendSpace1D.SyncMode" default="0">
-			Controls how animations are synced when blended. See [enum SyncMode] for available options.
+			Controls how animations are synced when blended.
 		</member>
 		<member name="value_label" type="String" setter="set_value_label" getter="get_value_label" default="&quot;value&quot;">
 			Label of the virtual axis of the blend space.

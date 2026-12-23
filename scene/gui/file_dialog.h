@@ -52,7 +52,9 @@ class FileDialog : public ConfirmationDialog {
 
 	struct Option {
 		String name;
+		String xl_name;
 		Vector<String> values;
+		Vector<String> xl_values;
 		int default_idx = 0;
 	};
 
@@ -154,6 +156,9 @@ public:
 		CUSTOMIZATION_LAYOUT,
 		CUSTOMIZATION_OVERWRITE_WARNING,
 		CUSTOMIZATION_DELETE,
+		CUSTOMIZATION_NAVIGATION_BUTTONS,
+		CUSTOMIZATION_DRIVE_SELECTOR,
+		CUSTOMIZATION_FILTERS,
 		CUSTOMIZATION_MAX
 	};
 
@@ -199,7 +204,6 @@ private:
 	Vector<String> local_history;
 	int local_history_pos = 0;
 
-	bool mode_overrides_title = true;
 	String root_subfolder;
 	String root_prefix;
 	String full_dir;
@@ -367,6 +371,7 @@ private:
 
 	TypedArray<Dictionary> _get_options() const;
 	void _update_option_controls();
+	void _update_option_translations();
 	void _option_changed_checkbox_toggled(bool p_pressed, const String &p_name);
 	void _option_changed_item_selected(int p_idx, const String &p_name);
 
@@ -444,8 +449,10 @@ public:
 	void set_root_subfolder(const String &p_root);
 	String get_root_subfolder() const;
 
-	void set_mode_overrides_title(bool p_override);
-	bool is_mode_overriding_title() const;
+#ifndef DISABLE_DEPRECATED
+	void set_mode_overrides_title(bool p_override) {}
+	bool is_mode_overriding_title() const { return true; }
+#endif
 
 	void set_use_native_dialog(bool p_native);
 	bool get_use_native_dialog() const;

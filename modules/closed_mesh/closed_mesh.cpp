@@ -356,7 +356,7 @@ Ref<ClosedMesh> ClosedMesh::create_ellipsoid(const Vector3 &p_size, int p_segmen
 	Ref<ClosedMesh> mesh = _create_shape(ball_vertices, ball_triangles, p_kind, p_data);
 	// Flat faces lie inside the curved surface, so scale up to its volume.
 	const double factor = Math::pow(4.0 / 3.0 * Math::PI * r.x * r.y * r.z / mesh->get_volume(), 1.0 / 3.0);
-	for (Vec3d &v : mesh->vertices) {
+	for (Vec3d &v : mesh->vertices.write) {
 		v = v * factor;
 	}
 	return mesh;
@@ -443,7 +443,7 @@ Ref<ClosedMesh> ClosedMesh::from_bytes(const PackedByteArray &p_bytes) {
 	r += BYTES_HEADER;
 	bool valid = mesh->snap_distance >= 0.0 && Math::is_finite(mesh->snap_distance) && mesh->min_volume >= 0.0 && Math::is_finite(mesh->min_volume);
 	mesh->vertices.resize_uninitialized(vertex_count);
-	for (Vec3d &v : mesh->vertices) {
+	for (Vec3d &v : mesh->vertices.write) {
 		v = { decode_double(r), decode_double(r + 8), decode_double(r + 16) };
 		valid = valid && v.is_finite();
 		r += 24;
@@ -452,13 +452,13 @@ Ref<ClosedMesh> ClosedMesh::from_bytes(const PackedByteArray &p_bytes) {
 	mesh->rows.resize_uninitialized(triangle_count);
 	mesh->row_kinds.resize_uninitialized(row_count);
 	for (Vector<int32_t> *numbers : { &mesh->triangles, &mesh->rows, &mesh->row_kinds }) {
-		for (int32_t &value : *numbers) {
+		for (int32_t &value : numbers->write) {
 			value = int32_t(decode_uint32(r));
 			r += 4;
 		}
 	}
 	mesh->row_data.resize_uninitialized(row_count * floats);
-	for (float &value : mesh->row_data) {
+	for (float &value : mesh->row_data.write) {
 		value = decode_float(r);
 		r += 4;
 	}
@@ -881,7 +881,7 @@ void ClosedMesh::transform(const Transform3D &p_transform) {
 	const Vec3d origin = _to_vec3d(p_transform.origin);
 	const double determinant = x.dot(y.cross(z));
 	ERR_FAIL_COND_MSG(determinant == 0.0 || !Math::is_finite(determinant) || !origin.is_finite(), "Cannot transform a ClosedMesh by a transform that flattens it.");
-	for (Vec3d &v : vertices) {
+	for (Vec3d &v : vertices.write) {
 		v = Vec3d{ x.dot(v), y.dot(v), z.dot(v) } + origin;
 	}
 	if (determinant < 0.0) {

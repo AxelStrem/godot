@@ -34,11 +34,11 @@
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "editor/editor_node.h"
+#include "editor/script/find_in_files.h"
 #include "editor/script/script_editor_navigation_marker.h"
 #include "editor/script/script_editor_plugin.h"
 #include "editor/script/syntax_highlighters.h"
 #include "editor/settings/editor_settings.h"
-#include "scene/gui/menu_button.h"
 #include "scene/gui/rich_text_label.h"
 #include "scene/gui/split_container.h"
 #include "scene/resources/shader.h"
@@ -50,7 +50,6 @@ void ScriptEditorBase::_bind_methods() {
 
 	// First use in TextEditorBase.
 	ADD_SIGNAL(MethodInfo("_validation_updated"));
-	ADD_SIGNAL(MethodInfo("search_in_files_requested", PropertyInfo(Variant::STRING, "text")));
 	ClassDB::bind_method(D_METHOD("add_syntax_highlighter", "highlighter"), &ScriptEditorBase::add_syntax_highlighter);
 	ClassDB::bind_method(D_METHOD("get_base_editor"), &ScriptEditorBase::get_base_editor);
 
@@ -60,13 +59,14 @@ void ScriptEditorBase::_bind_methods() {
 	ADD_SIGNAL(MethodInfo("request_help", PropertyInfo(Variant::STRING, "topic")));
 	ADD_SIGNAL(MethodInfo("request_open_script_at_line", PropertyInfo(Variant::OBJECT, "script"), PropertyInfo(Variant::INT, "line")));
 	ADD_SIGNAL(MethodInfo("go_to_help", PropertyInfo(Variant::STRING, "what")));
-	ADD_SIGNAL(MethodInfo("replace_in_files_requested", PropertyInfo(Variant::STRING, "text")));
 	ADD_SIGNAL(MethodInfo("go_to_method", PropertyInfo(Variant::OBJECT, "script"), PropertyInfo(Variant::STRING, "method")));
 
 #ifndef DISABLE_DEPRECATED
 	ADD_SIGNAL(MethodInfo("request_save_history"));
 	ADD_SIGNAL(MethodInfo("request_save_previous_state", PropertyInfo(Variant::DICTIONARY, "state")));
 	ADD_SIGNAL(MethodInfo("edited_script_changed"));
+	ADD_SIGNAL(MethodInfo("search_in_files_requested", PropertyInfo(Variant::STRING, "text")));
+	ADD_SIGNAL(MethodInfo("replace_in_files_requested", PropertyInfo(Variant::STRING, "text")));
 #endif
 }
 
@@ -99,29 +99,29 @@ void ScriptEditorBase::tag_saved_version() {
 
 //// TextEditorBase
 
-TextEditorBase *TextEditorBase::EditMenus::_get_active_editor() {
-	if (se) {
-		return Object::cast_to<TextEditorBase>(se->get_current_editor());
+TextEditorBase *TextEditorBase::DocumentMenuHandler::_get_active_editor() {
+	if (document_editor_container) {
+		return Object::cast_to<TextEditorBase>(document_editor_container->get_current_editor());
 	}
 	return nullptr;
 }
 
-void TextEditorBase::EditMenus::_edit_option(int p_op) {
+void TextEditorBase::DocumentMenuHandler::_edit_option(int p_op) {
 	TextEditorBase *script_text_editor = _get_active_editor();
 	ERR_FAIL_NULL(script_text_editor);
 	script_text_editor->_edit_option(p_op);
 }
 
-void TextEditorBase::EditMenus::_prepare_edit_menu() {
+void TextEditorBase::DocumentMenuHandler::_prepare_edit_menu() {
 	TextEditorBase *script_text_editor = _get_active_editor();
 	ERR_FAIL_NULL(script_text_editor);
 	const CodeEdit *tx = script_text_editor->code_editor->get_text_editor();
-	PopupMenu *popup = edit_menu->get_popup();
+	PopupMenu *popup = edit_menu_popup;
 	popup->set_item_disabled(popup->get_item_index(EDIT_UNDO), !tx->has_undo());
 	popup->set_item_disabled(popup->get_item_index(EDIT_REDO), !tx->has_redo());
 }
 
-void TextEditorBase::EditMenus::_update_highlighter_menu() {
+void TextEditorBase::DocumentMenuHandler::_update_highlighter_menu() {
 	TextEditorBase *script_text_editor = _get_active_editor();
 	ERR_FAIL_NULL(script_text_editor);
 
@@ -133,14 +133,14 @@ void TextEditorBase::EditMenus::_update_highlighter_menu() {
 	}
 }
 
-void TextEditorBase::EditMenus::_change_syntax_highlighter(int p_idx) {
+void TextEditorBase::DocumentMenuHandler::_change_syntax_highlighter(int p_idx) {
 	TextEditorBase *script_text_editor = _get_active_editor();
 	ERR_FAIL_NULL(script_text_editor);
 	ERR_FAIL_INDEX(p_idx, (int)script_text_editor->highlighters.size());
 	script_text_editor->set_syntax_highlighter(script_text_editor->highlighters[p_idx]);
 }
 
-void TextEditorBase::EditMenus::_update_bookmark_list() {
+void TextEditorBase::DocumentMenuHandler::_update_bookmark_list() {
 	bookmarks_menu->clear();
 	bookmarks_menu->reset_size();
 
@@ -176,7 +176,7 @@ void TextEditorBase::EditMenus::_update_bookmark_list() {
 	}
 }
 
-void TextEditorBase::EditMenus::_bookmark_item_pressed(int p_idx) {
+void TextEditorBase::DocumentMenuHandler::_bookmark_item_pressed(int p_idx) {
 	TextEditorBase *script_text_editor = _get_active_editor();
 	ERR_FAIL_NULL(script_text_editor);
 	if (p_idx < 4) { // Any item before the separator.
@@ -188,29 +188,25 @@ void TextEditorBase::EditMenus::_bookmark_item_pressed(int p_idx) {
 	}
 }
 
-TextEditorBase::EditMenus::EditMenus(ScriptEditor *p_se) {
-	se = p_se;
+TextEditorBase::DocumentMenuHandler::DocumentMenuHandler(DocumentEditorContainer *p_document_editor_container) {
+	document_editor_container = p_document_editor_container;
 
-	edit_menu = memnew(MenuButton);
-	edit_menu->set_flat(false);
-	edit_menu->set_theme_type_variation("FlatMenuButton");
-	edit_menu->set_text(TTRC("Edit"));
-	edit_menu->set_switch_on_hover(true);
+	edit_menu_popup = memnew(PopupMenu);
+	edit_menu_popup->set_title(TTRC("Edit"));
 
-	add_child(edit_menu);
-	edit_menu->connect("about_to_popup", callable_mp(this, &EditMenus::_prepare_edit_menu));
-	edit_menu->get_popup()->add_shortcut(ED_GET_SHORTCUT("ui_undo"), EDIT_UNDO);
-	edit_menu->get_popup()->add_shortcut(ED_GET_SHORTCUT("ui_redo"), EDIT_REDO);
-	edit_menu->get_popup()->add_separator();
-	edit_menu->get_popup()->add_shortcut(ED_GET_SHORTCUT("ui_cut"), EDIT_CUT);
-	edit_menu->get_popup()->add_shortcut(ED_GET_SHORTCUT("ui_copy"), EDIT_COPY);
-	edit_menu->get_popup()->add_shortcut(ED_GET_SHORTCUT("ui_paste"), EDIT_PASTE);
-	edit_menu->get_popup()->add_separator();
-	edit_menu->get_popup()->add_shortcut(ED_GET_SHORTCUT("ui_text_select_all"), EDIT_SELECT_ALL);
-	edit_menu->get_popup()->add_shortcut(ED_GET_SHORTCUT("script_text_editor/duplicate_selection"), EDIT_DUPLICATE_SELECTION);
-	edit_menu->get_popup()->add_shortcut(ED_GET_SHORTCUT("script_text_editor/duplicate_lines"), EDIT_DUPLICATE_LINES);
-	edit_menu->get_popup()->add_shortcut(ED_GET_SHORTCUT("script_text_editor/toggle_word_wrap"), EDIT_TOGGLE_WORD_WRAP);
-	edit_menu->get_popup()->add_separator();
+	edit_menu_popup->connect("about_to_popup", callable_mp(this, &DocumentMenuHandler::_prepare_edit_menu));
+	edit_menu_popup->add_shortcut(ED_GET_SHORTCUT("ui_undo"), EDIT_UNDO);
+	edit_menu_popup->add_shortcut(ED_GET_SHORTCUT("ui_redo"), EDIT_REDO);
+	edit_menu_popup->add_separator();
+	edit_menu_popup->add_shortcut(ED_GET_SHORTCUT("ui_cut"), EDIT_CUT);
+	edit_menu_popup->add_shortcut(ED_GET_SHORTCUT("ui_copy"), EDIT_COPY);
+	edit_menu_popup->add_shortcut(ED_GET_SHORTCUT("ui_paste"), EDIT_PASTE);
+	edit_menu_popup->add_separator();
+	edit_menu_popup->add_shortcut(ED_GET_SHORTCUT("ui_text_select_all"), EDIT_SELECT_ALL);
+	edit_menu_popup->add_shortcut(ED_GET_SHORTCUT("script_text_editor/duplicate_selection"), EDIT_DUPLICATE_SELECTION);
+	edit_menu_popup->add_shortcut(ED_GET_SHORTCUT("script_text_editor/duplicate_lines"), EDIT_DUPLICATE_LINES);
+	edit_menu_popup->add_shortcut(ED_GET_SHORTCUT("script_text_editor/toggle_word_wrap"), EDIT_TOGGLE_WORD_WRAP);
+	edit_menu_popup->add_separator();
 	{
 		edit_menu_line = memnew(PopupMenu);
 		edit_menu_line->add_shortcut(ED_GET_SHORTCUT("script_text_editor/move_up"), EDIT_MOVE_LINE_UP);
@@ -219,74 +215,66 @@ TextEditorBase::EditMenus::EditMenus(ScriptEditor *p_se) {
 		edit_menu_line->add_shortcut(ED_GET_SHORTCUT("script_text_editor/unindent"), EDIT_UNINDENT);
 		edit_menu_line->add_shortcut(ED_GET_SHORTCUT("script_text_editor/delete_line"), EDIT_DELETE_LINE);
 		edit_menu_line->add_shortcut(ED_GET_SHORTCUT("script_text_editor/join_lines"), EDIT_JOIN_LINES);
-		edit_menu_line->connect(SceneStringName(id_pressed), callable_mp(this, &EditMenus::_edit_option));
-		edit_menu->get_popup()->add_submenu_node_item(TTRC("Line"), edit_menu_line);
+		edit_menu_line->connect(SceneStringName(id_pressed), callable_mp(this, &DocumentMenuHandler::_edit_option));
+		edit_menu_popup->add_submenu_node_item(TTRC("Line"), edit_menu_line);
 	}
 	{
 		edit_menu_fold = memnew(PopupMenu);
 		edit_menu_fold->add_shortcut(ED_GET_SHORTCUT("script_text_editor/toggle_fold_line"), EDIT_TOGGLE_FOLD_LINE);
 		edit_menu_fold->add_shortcut(ED_GET_SHORTCUT("script_text_editor/fold_all_lines"), EDIT_FOLD_ALL_LINES);
 		edit_menu_fold->add_shortcut(ED_GET_SHORTCUT("script_text_editor/unfold_all_lines"), EDIT_UNFOLD_ALL_LINES);
-		edit_menu_fold->connect(SceneStringName(id_pressed), callable_mp(this, &EditMenus::_edit_option));
-		edit_menu->get_popup()->add_submenu_node_item(TTRC("Folding"), edit_menu_fold);
+		edit_menu_fold->connect(SceneStringName(id_pressed), callable_mp(this, &DocumentMenuHandler::_edit_option));
+		edit_menu_popup->add_submenu_node_item(TTRC("Folding"), edit_menu_fold);
 	}
-	edit_menu->get_popup()->add_separator();
-	edit_menu->get_popup()->add_shortcut(ED_GET_SHORTCUT("script_text_editor/trim_trailing_whitespace"), EDIT_TRIM_TRAILING_WHITESAPCE);
-	edit_menu->get_popup()->add_shortcut(ED_GET_SHORTCUT("script_text_editor/trim_final_newlines"), EDIT_TRIM_FINAL_NEWLINES);
+	edit_menu_popup->add_separator();
+	edit_menu_popup->add_shortcut(ED_GET_SHORTCUT("script_text_editor/trim_trailing_whitespace"), EDIT_TRIM_TRAILING_WHITESAPCE);
+	edit_menu_popup->add_shortcut(ED_GET_SHORTCUT("script_text_editor/trim_final_newlines"), EDIT_TRIM_FINAL_NEWLINES);
 	{
 		edit_menu_convert_indent = memnew(PopupMenu);
 		edit_menu_convert_indent->add_shortcut(ED_GET_SHORTCUT("script_text_editor/convert_indent_to_spaces"), EDIT_CONVERT_INDENT_TO_SPACES);
 		edit_menu_convert_indent->add_shortcut(ED_GET_SHORTCUT("script_text_editor/convert_indent_to_tabs"), EDIT_CONVERT_INDENT_TO_TABS);
-		edit_menu_convert_indent->connect(SceneStringName(id_pressed), callable_mp(this, &EditMenus::_edit_option));
-		edit_menu->get_popup()->add_submenu_node_item(TTRC("Indentation"), edit_menu_convert_indent);
+		edit_menu_convert_indent->connect(SceneStringName(id_pressed), callable_mp(this, &DocumentMenuHandler::_edit_option));
+		edit_menu_popup->add_submenu_node_item(TTRC("Indentation"), edit_menu_convert_indent);
 	}
-	edit_menu->get_popup()->connect(SceneStringName(id_pressed), callable_mp(this, &EditMenus::_edit_option));
-	edit_menu->get_popup()->add_separator();
+	edit_menu_popup->connect(SceneStringName(id_pressed), callable_mp(this, &DocumentMenuHandler::_edit_option));
+	edit_menu_popup->add_separator();
 	{
 		edit_menu_convert = memnew(PopupMenu);
 		edit_menu_convert->add_shortcut(ED_GET_SHORTCUT("script_text_editor/convert_to_uppercase"), EDIT_TO_UPPERCASE);
 		edit_menu_convert->add_shortcut(ED_GET_SHORTCUT("script_text_editor/convert_to_lowercase"), EDIT_TO_LOWERCASE);
 		edit_menu_convert->add_shortcut(ED_GET_SHORTCUT("script_text_editor/capitalize"), EDIT_CAPITALIZE);
-		edit_menu_convert->connect(SceneStringName(id_pressed), callable_mp(this, &EditMenus::_edit_option));
-		edit_menu->get_popup()->add_submenu_node_item(TTRC("Convert Case"), edit_menu_convert);
+		edit_menu_convert->connect(SceneStringName(id_pressed), callable_mp(this, &DocumentMenuHandler::_edit_option));
+		edit_menu_popup->add_submenu_node_item(TTRC("Convert Case"), edit_menu_convert);
 	}
 	highlighter_menu = memnew(PopupMenu);
-	edit_menu->get_popup()->add_submenu_node_item(TTRC("Syntax Highlighter"), highlighter_menu);
+	edit_menu_popup->add_submenu_node_item(TTRC("Syntax Highlighter"), highlighter_menu);
 
-	highlighter_menu->connect("about_to_popup", callable_mp(this, &EditMenus::_update_highlighter_menu));
-	highlighter_menu->connect(SceneStringName(id_pressed), callable_mp(this, &EditMenus::_change_syntax_highlighter));
+	highlighter_menu->connect("about_to_popup", callable_mp(this, &DocumentMenuHandler::_update_highlighter_menu));
+	highlighter_menu->connect(SceneStringName(id_pressed), callable_mp(this, &DocumentMenuHandler::_change_syntax_highlighter));
 
-	search_menu = memnew(MenuButton);
-	search_menu->set_flat(false);
-	search_menu->set_theme_type_variation("FlatMenuButton");
-	search_menu->set_text(TTRC("Search"));
-	search_menu->set_switch_on_hover(true);
+	search_menu_popup = memnew(PopupMenu);
+	search_menu_popup->set_title(TTRC("Search"));
 
-	add_child(search_menu);
-	search_menu->get_popup()->add_shortcut(ED_GET_SHORTCUT("script_text_editor/find"), SEARCH_FIND);
-	search_menu->get_popup()->add_shortcut(ED_GET_SHORTCUT("script_text_editor/find_next"), SEARCH_FIND_NEXT);
-	search_menu->get_popup()->add_shortcut(ED_GET_SHORTCUT("script_text_editor/find_previous"), SEARCH_FIND_PREV);
-	search_menu->get_popup()->add_shortcut(ED_GET_SHORTCUT("script_text_editor/replace"), SEARCH_REPLACE);
-	search_menu->get_popup()->add_separator();
-	search_menu->get_popup()->add_shortcut(ED_GET_SHORTCUT("editor/find_in_files"), SEARCH_IN_FILES);
-	search_menu->get_popup()->add_shortcut(ED_GET_SHORTCUT("script_text_editor/replace_in_files"), REPLACE_IN_FILES);
-	search_menu->get_popup()->connect(SceneStringName(id_pressed), callable_mp(this, &EditMenus::_edit_option));
+	search_menu_popup->add_shortcut(ED_GET_SHORTCUT("script_text_editor/find"), SEARCH_FIND);
+	search_menu_popup->add_shortcut(ED_GET_SHORTCUT("script_text_editor/find_next"), SEARCH_FIND_NEXT);
+	search_menu_popup->add_shortcut(ED_GET_SHORTCUT("script_text_editor/find_previous"), SEARCH_FIND_PREV);
+	search_menu_popup->add_shortcut(ED_GET_SHORTCUT("script_text_editor/replace"), SEARCH_REPLACE);
+	search_menu_popup->add_separator();
+	search_menu_popup->add_shortcut(ED_GET_SHORTCUT("editor/find_in_files"), SEARCH_IN_FILES);
+	search_menu_popup->add_shortcut(ED_GET_SHORTCUT("editor/replace_in_files"), REPLACE_IN_FILES);
+	search_menu_popup->connect(SceneStringName(id_pressed), callable_mp(this, &DocumentMenuHandler::_edit_option));
 
-	goto_menu = memnew(MenuButton);
-	goto_menu->set_flat(false);
-	goto_menu->set_theme_type_variation("FlatMenuButton");
-	goto_menu->set_text(TTRC("Go To"));
-	goto_menu->set_switch_on_hover(true);
-	add_child(goto_menu);
-	goto_menu->get_popup()->add_shortcut(ED_GET_SHORTCUT("script_text_editor/goto_line"), SEARCH_GOTO_LINE);
-	goto_menu->get_popup()->add_separator();
+	goto_menu_popup = memnew(PopupMenu);
+	goto_menu_popup->set_title(TTRC("Go To"));
+	goto_menu_popup->add_shortcut(ED_GET_SHORTCUT("script_text_editor/goto_line"), SEARCH_GOTO_LINE);
+	goto_menu_popup->add_separator();
 
 	bookmarks_menu = memnew(PopupMenu);
-	goto_menu->get_popup()->add_submenu_node_item(TTRC("Bookmarks"), bookmarks_menu);
-	bookmarks_menu->connect("about_to_popup", callable_mp(this, &EditMenus::_update_bookmark_list));
-	bookmarks_menu->connect("index_pressed", callable_mp(this, &EditMenus::_bookmark_item_pressed));
+	goto_menu_popup->add_submenu_node_item(TTRC("Bookmarks"), bookmarks_menu);
+	bookmarks_menu->connect("about_to_popup", callable_mp(this, &DocumentMenuHandler::_update_bookmark_list));
+	bookmarks_menu->connect("index_pressed", callable_mp(this, &DocumentMenuHandler::_bookmark_item_pressed));
 
-	goto_menu->get_popup()->connect(SceneStringName(id_pressed), callable_mp(this, &EditMenus::_edit_option));
+	goto_menu_popup->connect(SceneStringName(id_pressed), callable_mp(this, &DocumentMenuHandler::_edit_option));
 
 	// Update immediately for shortcuts.
 	_update_bookmark_list();
@@ -513,13 +501,10 @@ bool TextEditorBase::_edit_option(int p_op) {
 		case SEARCH_REPLACE: {
 			code_editor->get_find_replace_bar()->popup_replace();
 		} break;
-		case SEARCH_IN_FILES: {
-			String selected_text = tx->get_selected_text();
-			ScriptEditor::get_singleton()->open_find_in_files_dialog(selected_text);
-		} break;
+		case SEARCH_IN_FILES:
 		case REPLACE_IN_FILES: {
 			String selected_text = tx->get_selected_text();
-			ScriptEditor::get_singleton()->open_find_in_files_dialog(selected_text, true);
+			FindInFiles::get_singleton()->open_dock(selected_text, p_op == REPLACE_IN_FILES);
 		} break;
 		case SEARCH_GOTO_LINE: {
 			goto_line_popup->popup_find_line(code_editor);
@@ -575,14 +560,14 @@ void TextEditorBase::_saved_update() {
 }
 
 void TextEditorBase::_emit_request_save_new_history() {
-	Dictionary state = get_edit_state();
+	Dictionary state = get_navigation_state();
 	state["ensure_caret_visible"] = true;
 	previous_history_line = state["row"];
 	emit_signal(SNAME("_request_save_new_history"), state);
 }
 
 void TextEditorBase::_emit_request_save_previous_state() {
-	Dictionary state = get_edit_state();
+	Dictionary state = get_navigation_state();
 	state["ensure_caret_visible"] = true;
 	previous_history_line = state["row"];
 	emit_signal(SNAME("_request_save_previous_state"), state);
@@ -727,7 +712,6 @@ TextEditorBase::TextEditorBase() {
 	code_editor = memnew(CodeTextEditor);
 	code_editor->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
 	code_editor->set_v_size_flags(Control::SIZE_EXPAND_FILL);
-	code_editor->show_toggle_files_button();
 	code_editor->get_text_editor()->set_context_menu_enabled(false);
 	code_editor->get_text_editor()->connect(SceneStringName(gui_input), callable_mp(this, &TextEditorBase::_text_edit_gui_input));
 	code_editor->get_text_editor()->connect(SceneStringName(text_changed), callable_mp(this, &TextEditorBase::_saved_update));
@@ -761,7 +745,7 @@ TextEditorBase::~TextEditorBase() {
 
 //// CodeEditorBase
 
-void CodeEditorBase::EditMenusCEB::_update_breakpoint_list() {
+void CodeEditorBase::DocumentMenuHandlerCEB::_update_breakpoint_list() {
 	breakpoints_menu->clear();
 	breakpoints_menu->reset_size();
 
@@ -792,7 +776,7 @@ void CodeEditorBase::EditMenusCEB::_update_breakpoint_list() {
 	}
 }
 
-void CodeEditorBase::EditMenusCEB::_breakpoint_item_pressed(int p_idx) {
+void CodeEditorBase::DocumentMenuHandlerCEB::_breakpoint_item_pressed(int p_idx) {
 	TextEditorBase *text_editor_base = _get_active_editor();
 	ERR_FAIL_NULL(text_editor_base);
 	if (p_idx < 4) { // Any item before the separator.
@@ -802,7 +786,7 @@ void CodeEditorBase::EditMenusCEB::_breakpoint_item_pressed(int p_idx) {
 	}
 }
 
-void CodeEditorBase::EditMenusCEB::_notification(int p_what) {
+void CodeEditorBase::DocumentMenuHandlerCEB::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_POSTINITIALIZE: {
 			// Update immediately for shortcuts.
@@ -811,15 +795,15 @@ void CodeEditorBase::EditMenusCEB::_notification(int p_what) {
 	}
 }
 
-CodeEditorBase::EditMenusCEB::EditMenusCEB(ScriptEditor *p_se, String p_breakpoint_menu_name) : EditMenus(p_se) {
-	edit_menu->get_popup()->add_shortcut(ED_GET_SHORTCUT("ui_text_completion_query"), EDIT_COMPLETE);
-	_popup_move_item(EDIT_TRIM_TRAILING_WHITESAPCE, edit_menu->get_popup(), false);
+CodeEditorBase::DocumentMenuHandlerCEB::DocumentMenuHandlerCEB(DocumentEditorContainer *p_document_editor_container, String p_breakpoint_menu_name) : DocumentMenuHandler(p_document_editor_container) {
+	edit_menu_popup->add_shortcut(ED_GET_SHORTCUT("ui_text_completion_query"), EDIT_COMPLETE);
+	_popup_move_item(EDIT_TRIM_TRAILING_WHITESAPCE, edit_menu_popup, false);
 	edit_menu_line->add_shortcut(ED_GET_SHORTCUT("script_text_editor/toggle_comment"), EDIT_TOGGLE_COMMENT);
 
 	breakpoints_menu = memnew(PopupMenu);
-	goto_menu->get_popup()->add_submenu_node_item(TTRC(p_breakpoint_menu_name), breakpoints_menu);
-	breakpoints_menu->connect("about_to_popup", callable_mp(this, &EditMenusCEB::_update_breakpoint_list));
-	breakpoints_menu->connect("index_pressed", callable_mp(this, &EditMenusCEB::_breakpoint_item_pressed));
+	goto_menu_popup->add_submenu_node_item(TTRC(p_breakpoint_menu_name), breakpoints_menu);
+	breakpoints_menu->connect("about_to_popup", callable_mp(this, &DocumentMenuHandlerCEB::_update_breakpoint_list));
+	breakpoints_menu->connect("index_pressed", callable_mp(this, &DocumentMenuHandlerCEB::_breakpoint_item_pressed));
 }
 
 void CodeEditorBase::set_breakpoint(int p_line, bool p_enabled) {
@@ -848,7 +832,7 @@ void CodeEditorBase::_make_context_menu(bool p_selection, bool p_foldable, const
 	}
 }
 
-void CodeEditorBase::_code_complete_scripts(void *p_ud, const String &p_code, List<ScriptLanguage::CodeCompletionOption> *r_options, bool &r_force) {
+void CodeEditorBase::_code_complete_scripts(void *p_ud, const String &p_code, List<EditorLanguage::CompletionOption> *r_options, bool &r_force) {
 	CodeEditorBase *ste = (CodeEditorBase *)p_ud;
 	ste->_code_complete_script(p_code, r_options, r_force);
 }
@@ -947,6 +931,19 @@ bool CodeEditorBase::_edit_option(int p_option) {
 		}
 	}
 	return true;
+}
+
+void CodeEditorBase::_notification(int p_what) {
+	switch (p_what) {
+		case NOTIFICATION_READY: {
+			for (const Ref<EditorSyntaxHighlighter> &highlighter : highlighters) {
+				if (Object::cast_to<EditorStandardSyntaxHighlighter>(highlighter.ptr())) {
+					set_syntax_highlighter(highlighter);
+					break;
+				}
+			}
+		} break;
+	}
 }
 
 CodeEditorBase::CodeEditorBase() {

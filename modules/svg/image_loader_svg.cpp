@@ -34,6 +34,8 @@
 
 #include <thorvg.h>
 
+#include <memory>
+
 HashMap<Color, Color> ImageLoaderSVG::forced_color_map = HashMap<Color, Color>();
 
 void ImageLoaderSVG::set_forced_color_map(const HashMap<Color, Color> &p_color_map) {
@@ -89,8 +91,8 @@ Error ImageLoaderSVG::create_image_from_utf8_buffer(Ref<Image> p_image, const ui
 	float fw, fh;
 	picture->size(&fw, &fh);
 
-	uint32_t width = MAX(1, std::round(fw * p_scale));
-	uint32_t height = MAX(1, std::round(fh * p_scale));
+	uint32_t width = MAX(1, Math::round(fw * p_scale));
+	uint32_t height = MAX(1, Math::round(fh * p_scale));
 
 	const uint32_t max_dimension = 16384;
 	if (width > max_dimension || height > max_dimension) {
@@ -160,20 +162,15 @@ Error ImageLoaderSVG::load_image(Ref<Image> p_image, Ref<FileAccess> p_fileacces
 	p_fileaccess->get_buffer(buffer.ptrw(), buffer.size());
 
 	String svg;
-	Error err = svg.append_utf8((const char *)buffer.ptr(), buffer.size());
-	if (err != OK) {
-		return err;
-	}
+	RETURN_IF_ERROR(svg.append_utf8((const char *)buffer.ptr(), buffer.size()));
 
 	if (p_flags & FLAG_CONVERT_COLORS) {
-		err = create_image_from_string(p_image, svg, p_scale, false, forced_color_map);
+		RETURN_IF_ERROR(create_image_from_string(p_image, svg, p_scale, false, forced_color_map));
 	} else {
-		err = create_image_from_string(p_image, svg, p_scale, false, HashMap<Color, Color>());
+		RETURN_IF_ERROR(create_image_from_string(p_image, svg, p_scale, false, HashMap<Color, Color>()));
 	}
 
-	if (err != OK) {
-		return err;
-	} else if (p_image->is_empty()) {
+	if (p_image->is_empty()) {
 		return ERR_INVALID_DATA;
 	}
 

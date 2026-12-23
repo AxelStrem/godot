@@ -65,8 +65,8 @@ float line_light_ltc(vec3 p_normal, vec3 p_eye_vec, float p_roughness, vec3 p_a,
 	float theta = acos_approx(dot(p_normal, p_eye_vec));
 	vec2 lut_pos = vec2(max(p_roughness, 0.02), theta / (0.5 * M_PI));
 	vec2 lut_uv = lut_pos * (63.0 / 64.0) + vec2(0.5 / 64.0);
-	vec4 M_brdf_abcd = texture(ltc_lut1, lut_uv);
-	vec3 M_brdf_e_mag_fres = texture(ltc_lut2, lut_uv).xyz;
+	vec4 M_brdf_abcd = texture(sampler2D(ltc_lut1, SAMPLER_LINEAR_CLAMP), lut_uv);
+	vec3 M_brdf_e_mag_fres = texture(sampler2D(ltc_lut2, SAMPLER_LINEAR_CLAMP), lut_uv).xyz;
 	r_fresnel = M_brdf_e_mag_fres.yz;
 	float scale = 1.0 / (M_brdf_abcd.x * M_brdf_e_mag_fres.x - M_brdf_abcd.y * M_brdf_abcd.w);
 	mat3 M_inv = mat3(
