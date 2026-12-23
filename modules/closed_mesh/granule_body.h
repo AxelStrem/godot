@@ -86,6 +86,9 @@ private:
 	void _pose();
 	void _tie_surface();
 	void _set_plates(double p_floor, double p_lid);
+	// Makes the bodies of the two parts of the surface, either of which may be
+	// null. The granules of the second are those marked.
+	TypedArray<GranuleBody> _divide(const TypedArray<ClosedMesh> &p_meshes, const LocalVector<bool> &p_second) const;
 	bool _set_values(Vector<float> &r_values, const PackedFloat32Array &p_values, double p_min);
 	static bool _read_motion(const Variant &p_value, LocalVector<ClosedMeshInternal::Vec2d> &r_motion);
 
@@ -109,6 +112,7 @@ public:
 	double get_progress() const;
 
 	TypedArray<GranuleBody> split(const Plane &p_plane, int p_cut_kind = 0, const PackedFloat32Array &p_cut_data = PackedFloat32Array()) const;
+	TypedArray<GranuleBody> split_by_mesh(const Ref<ClosedMesh> &p_cutter, int p_cut_kind = 0, const PackedFloat32Array &p_cut_data = PackedFloat32Array()) const;
 	void transform(const Transform3D &p_transform);
 
 	Ref<ClosedMesh> get_mesh() const;

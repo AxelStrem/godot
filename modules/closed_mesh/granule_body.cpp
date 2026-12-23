@@ -475,17 +475,35 @@ TypedArray<GranuleBody> GranuleBody::split(const Plane &p_plane, int p_cut_kind,
 	TypedArray<GranuleBody> halves;
 	halves.resize(2);
 	ERR_FAIL_COND_V_MSG(!_is_ready(), halves, "This GranuleBody is empty. Make one with GranuleBody.create().");
-	const TypedArray<ClosedMesh> cut = mesh->split(p_plane, p_cut_kind, p_cut_data);
+	const Vec3d normal = _to_vec3d(p_plane.normal);
+	LocalVector<bool> above;
+	above.reserve(state.get_count());
+	for (const Vec3d &position : state.positions) {
+		above.push_back(normal.dot(position) > p_plane.d);
+	}
+	return _divide(mesh->split(p_plane, p_cut_kind, p_cut_data), above);
+}
+
+TypedArray<GranuleBody> GranuleBody::split_by_mesh(const Ref<ClosedMesh> &p_cutter, int p_cut_kind, const PackedFloat32Array &p_cut_data) const {
+	TypedArray<GranuleBody> halves;
+	halves.resize(2);
+	ERR_FAIL_COND_V_MSG(!_is_ready(), halves, "This GranuleBody is empty. Make one with GranuleBody.create().");
+	ERR_FAIL_COND_V_MSG(p_cutter.is_null(), halves, "A GranuleBody can be split by a ClosedMesh only.");
+	return _divide(mesh->split_by_mesh(p_cutter, p_cut_kind, p_cut_data), p_cutter->_find_inside(state.positions));
+}
+
+TypedArray<GranuleBody> GranuleBody::_divide(const TypedArray<ClosedMesh> &p_meshes, const LocalVector<bool> &p_second) const {
+	TypedArray<GranuleBody> halves;
+	halves.resize(2);
 	Ref<ClosedMesh> meshes[2];
 	double volumes[2] = {};
 	for (int i = 0; i < 2; i++) {
-		meshes[i] = cut[i];
+		meshes[i] = p_meshes[i];
 		volumes[i] = meshes[i].is_valid() ? MAX(meshes[i]->get_volume(), 0.0) : 0.0;
 	}
 	if (meshes[0].is_null() && meshes[1].is_null()) {
 		return halves;
 	}
-	const Vec3d normal = _to_vec3d(p_plane.normal);
 	const int32_t count = state.get_count();
 	if (meshes[0].is_null() || meshes[1].is_null()) {
 		// Not cut, but for a sliver that is too small to keep.
@@ -498,8 +516,8 @@ TypedArray<GranuleBody> GranuleBody::split(const Plane &p_plane, int p_cut_kind,
 
 	LocalVector<int32_t> granules[2];
 	for (int32_t i = 0; i < count; i++) {
-		const bool above = normal.dot(state.positions[i]) > p_plane.d;
-		granules[meshes[above ? 1 : 0].is_valid() ? above : !above].push_back(i);
+		const bool second = p_second[i];
+		granules[meshes[second ? 1 : 0].is_valid() ? second : !second].push_back(i);
 	}
 	for (int i = 0; i < 2; i++) {
 		if (meshes[i].is_null() || !granules[i].is_empty()) {
@@ -679,6 +697,7 @@ void GranuleBody::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_progress"), &GranuleBody::get_progress);
 
 	ClassDB::bind_method(D_METHOD("split", "plane", "cut_kind", "cut_data"), &GranuleBody::split, DEFVAL(0), DEFVAL(PackedFloat32Array()));
+	ClassDB::bind_method(D_METHOD("split_by_mesh", "cutter", "cut_kind", "cut_data"), &GranuleBody::split_by_mesh, DEFVAL(0), DEFVAL(PackedFloat32Array()));
 	ClassDB::bind_method(D_METHOD("transform", "transform"), &GranuleBody::transform);
 
 	ClassDB::bind_method(D_METHOD("get_mesh"), &GranuleBody::get_mesh);

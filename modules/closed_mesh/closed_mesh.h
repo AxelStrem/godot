@@ -81,8 +81,10 @@ class ClosedMesh : public RefCounted {
 		uint32_t point_count = 0;
 		LocalVector<int32_t> triangles;
 		LocalVector<int32_t> rows;
-		// The row of the triangles whose row is PlaneSplitter::CUT_ROW.
-		int32_t cut_kind = 0;
+		// The kinds of the faces a cut makes, all different, which triangles name by
+		// rows below zero: PlaneSplitter::CUT_ROW is the first, and each next one is
+		// lower by one. They all carry `cut_data`.
+		LocalVector<int32_t> cut_kinds;
 		const float *cut_data = nullptr;
 	};
 
@@ -93,6 +95,10 @@ class ClosedMesh : public RefCounted {
 	void _copy_from(const ClosedMesh &p_other);
 	void _set_rows(const int32_t *p_kinds, const float *p_data, int p_data_size);
 	bool _split_with_manifold(const PlaneSplitter &p_splitter, const Parts &p_cut, Ref<ClosedMesh> r_halves[2]) const;
+	// Fills the halves, first what is outside the cutter. The cutter's rows are
+	// places in the `cut_kinds` of `p_cut`, whose vertices are used for this mesh's.
+	bool _divide_with_manifold(const Parts &p_cut, const LocalVector<Vec3d> &p_cutter_vertices, const Vector<int32_t> &p_cutter_triangles, const LocalVector<int32_t> &p_cutter_rows, Ref<ClosedMesh> r_halves[2]) const;
+	LocalVector<bool> _find_inside(const Vector<Vec3d> &p_points) const;
 	LocalVector<int32_t> _find_neighbors() const;
 	uint32_t _find_bodies(LocalVector<int32_t> &r_body_of) const;
 	Vec3d _get_centroid() const;
@@ -115,6 +121,7 @@ public:
 	double get_min_volume() const;
 
 	TypedArray<ClosedMesh> split(const Plane &p_plane, int p_cut_kind = 0, const PackedFloat32Array &p_cut_data = PackedFloat32Array()) const;
+	TypedArray<ClosedMesh> split_by_mesh(const Ref<ClosedMesh> &p_cutter, int p_cut_kind = 0, const PackedFloat32Array &p_cut_data = PackedFloat32Array()) const;
 	TypedArray<ClosedMesh> separate() const;
 	int get_fallback_cut_count() const;
 
