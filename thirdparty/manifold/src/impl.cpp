@@ -260,7 +260,9 @@ void Manifold::Impl::SetNormalsAndCoplanar() {
       if (std::abs(dot(v - base, normal)) < tolerance_) {
         const size_t tri = h / 3;
         meshRelation_.triRef[tri].coplanarID = tp.tri;
-        faceNormal_[tri] = normal;
+        // A face folded back onto the patch keeps its own direction, otherwise it
+        // looks degenerate and SwapDegenerates changes the surface.
+        if (dot(faceNormal_[tri], normal) > 0) faceNormal_[tri] = normal;
 
         if (interiorHalfedges.empty() ||
             h != halfedge_.Pair(interiorHalfedges.back())) {
