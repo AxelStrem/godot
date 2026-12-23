@@ -181,6 +181,7 @@
 				- [code]gravity[/code]: [code]9.81[/code] meters per second squared by default.
 				Returns a dictionary with [code]status[/code], a [enum SettleStatus], the number of [code]steps[/code] taken, and the [code]time[/code] simulated in seconds. If the status is [constant SETTLE_CANCELLED] or [constant SETTLE_FAILED], the body is as it was before.
 				A body that is out of time was still moving a little. This is usual for material that flows, and calling this again goes on from there.
+				The granules and the surface stay between the floor and the lid, whatever the friction. Where they press hard with much friction, the surface is flattened to them, and has less volume by some percent until it is let go.
 				Pressing works down to about half the height. Further than that in one go, or faster than about 0.15 meters per second, shapes get poor and it can fail.
 				[b]Note:[/b] A point much sharper than the spacing, such as the corner of a box under a soft body, can go into it by up to about a quarter of the spacing.
 			</description>

@@ -68,6 +68,13 @@ private:
 	// nothing and other threads can do it.
 	Vector<Vec3d> surface_points;
 	Ref<ClosedMesh> mesh;
+	// The plates the body last settled between, along the way up as it was then.
+	// Between the granules the surface can stand out past them by a small part of
+	// the spacing. The mesh is flattened to them, but not what is tied to the
+	// granules, or the volume that takes would be lost for good.
+	Vec3d plate_normal = { 0.0, 1.0, 0.0 };
+	double plate_floor = -Math::INF;
+	double plate_lid = Math::INF;
 	// Pieces are cut finer until no edge is much longer than those the body was
 	// made with. Zero for never.
 	double cut_refine_length = 0.0;
@@ -78,6 +85,7 @@ private:
 	bool _is_ready() const { return mesh.is_valid(); }
 	void _pose();
 	void _tie_surface();
+	void _set_plates(double p_floor, double p_lid);
 	bool _set_values(Vector<float> &r_values, const PackedFloat32Array &p_values, double p_min);
 	static bool _read_motion(const Variant &p_value, LocalVector<ClosedMeshInternal::Vec2d> &r_motion);
 

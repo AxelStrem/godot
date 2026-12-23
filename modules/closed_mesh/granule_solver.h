@@ -226,6 +226,9 @@ public:
 
 	// Changes the state only if the result is calm or out of time.
 	Status settle(GranuleState &r_state);
+	// The heights between which the plates were as it ended, infinite where there
+	// is no plate.
+	void get_plate_heights(double &r_floor, double &r_lid) const;
 
 private:
 	enum Mover {
@@ -398,6 +401,7 @@ private:
 	Contact &_add_contact(int32_t p_probe, int32_t p_surface, int32_t p_mover, const Vec3d &p_normal, double p_distance, float p_friction, uint32_t p_old);
 	void _apply_contacts();
 	float _move(bool &r_failed);
+	void _hold_between_plates();
 	void _finish(GranuleState &r_state) const;
 };
 
