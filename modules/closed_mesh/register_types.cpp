@@ -32,6 +32,8 @@
 
 #include "closed_mesh.h"
 #include "closed_mesh_field.h"
+#include "granule_body.h"
+#include "granule_material.h"
 
 #include "core/object/class_db.h"
 
@@ -42,6 +44,8 @@ void initialize_closed_mesh_module(ModuleInitializationLevel p_level) {
 
 	GDREGISTER_CLASS(ClosedMesh);
 	GDREGISTER_CLASS(ClosedMeshField);
+	GDREGISTER_CLASS(GranuleMaterial);
+	GDREGISTER_CLASS(GranuleBody);
 }
 
 void uninitialize_closed_mesh_module(ModuleInitializationLevel p_level) {

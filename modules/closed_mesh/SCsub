@@ -17,4 +17,9 @@ if env.msvc and "/fp:strict" in env_closed_mesh["CCFLAGS"]:
     env_closed_mesh["CCFLAGS"].remove("/fp:strict")
     env_closed_mesh.Append(CCFLAGS=["/fp:precise"])
 
+if not env.msvc:
+    # Multiplications and additions made one would round differently from one
+    # processor to the next.
+    env_closed_mesh.Append(CCFLAGS=["-ffp-contract=off"])
+
 env_closed_mesh.add_source_files(env.modules_sources, "*.cpp")
