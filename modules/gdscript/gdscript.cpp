@@ -1419,7 +1419,9 @@ GDScript::UpdatableFuncPtr::UpdatableFuncPtr(GDScriptFunction *p_function) {
 }
 
 GDScript::UpdatableFuncPtr::~UpdatableFuncPtr() {
-	ERR_FAIL_NULL(script);
+	if (script == nullptr) {
+		return; // The script was cleared first, and detached this pointer.
+	}
 
 	if (list_element) {
 		MutexLock script_lock(script->func_ptrs_to_update_mutex);
@@ -1457,8 +1459,12 @@ void GDScript::clear() {
 	{
 		MutexLock lock(func_ptrs_to_update_mutex);
 		for (UpdatableFuncPtr *updatable : func_ptrs_to_update) {
+			// Detach it too, as it may outlive the script (e.g. a lambda freed after the language is finished).
 			updatable->ptr = nullptr;
+			updatable->script = nullptr;
+			updatable->list_element = nullptr;
 		}
+		func_ptrs_to_update.clear();
 	}
 
 	for (const KeyValue<StringName, GDScriptFunction *> &E : member_functions) {

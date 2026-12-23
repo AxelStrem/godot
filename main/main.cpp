@@ -5163,7 +5163,15 @@ void Main::cleanup(bool p_force) {
 
 	WorkerThreadPool::get_singleton()->exit_languages_threads();
 
+	// Tasks that ended during the wait above may have deferred calls to scripts. Run them while the languages still exist.
+	message_queue->flush();
+
 	ScriptServer::finish_languages();
+
+	// Finishing the languages releases what scripts still hold (static variables, dangling instances),
+	// which can queue deferred calls on objects that outlive it, such as nodes left outside the tree.
+	// Run them while the servers they reach still exist: the last flush below comes after those are gone.
+	message_queue->flush();
 
 	// Sync pending commands that may have been queued from a different thread during ScriptServer finalization
 	RenderingServer::get_singleton()->sync();
