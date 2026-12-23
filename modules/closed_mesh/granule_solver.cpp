@@ -78,6 +78,10 @@ static constexpr double PROBE_DISTANCE = 0.7;
 // that lets it sink in no more. It has to be longer than one part in AIR_DAMPING,
 // or contacts shake themselves loose.
 static constexpr double CONTACT_TIME = 0.06;
+// No granule's middle gets nearer to a plate than this part of a cell, or than
+// this part of the gap between the plates where that is less.
+static constexpr float PLATE_MARGIN = 0.2f;
+static constexpr float PLATE_GAP_MARGIN = 0.1f;
 // Of a cell's side, how much a point on the edge of something else stands for.
 static constexpr float EDGE_SHARE = 0.8f;
 // The time in seconds in which a pressure builds up that keeps the volume under a
@@ -1816,6 +1820,49 @@ float GranuleSettler::_move(bool &r_failed) {
 	return MAX(MAX(result.v[0], result.v[1]), MAX(result.v[2], result.v[3]));
 }
 
+// Puts granules that are pushed into a plate back in front of it.
+//
+// Only the surface touches the plates, by contacts that give way a little. In the
+// middle of a wide body that is pressed with friction the pressure gets so high
+// that granules would be squeezed out past them, and never find the way back.
+void GranuleSettler::_hold_between_plates() {
+	float margin = PLATE_MARGIN * cell[1];
+	if (!options.floor.is_empty() && !options.lid.is_empty()) {
+		const float gap = -mover_offsets[MOVER_LID] - mover_offsets[MOVER_FLOOR];
+		if (!(gap > 0.0f)) {
+			return; // There is no room to hold anything in.
+		}
+		margin = MIN(margin, PLATE_GAP_MARGIN * gap);
+	}
+	float *places = positions[1].ptr()->v;
+	float *speeds = velocities[1].ptr()->v;
+	if (!options.floor.is_empty()) {
+		const float lowest = mover_offsets[MOVER_FLOOR] + margin;
+		const float speed = mover_speeds[MOVER_FLOOR];
+		for (int32_t i = 0; i < count; i++) {
+			if (places[i] < lowest) {
+				places[i] = lowest;
+				speeds[i] = MAX(speeds[i], speed);
+			}
+		}
+	}
+	if (!options.lid.is_empty()) {
+		const float highest = -mover_offsets[MOVER_LID] - margin;
+		const float speed = -mover_speeds[MOVER_LID];
+		for (int32_t i = 0; i < count; i++) {
+			if (places[i] > highest) {
+				places[i] = highest;
+				speeds[i] = MIN(speeds[i], speed);
+			}
+		}
+	}
+}
+
+void GranuleSettler::get_plate_heights(double &r_floor, double &r_lid) const {
+	r_floor = options.floor.is_empty() ? -Math::INF : origin.y + mover_offsets[MOVER_FLOOR];
+	r_lid = options.lid.is_empty() ? Math::INF : origin.y - mover_offsets[MOVER_LID];
+}
+
 void GranuleSettler::_finish(GranuleState &r_state) const {
 	Vec3d *positions_w = r_state.positions.ptrw();
 	Matrix3f *rotations_w = r_state.rotations.ptrw();
@@ -1901,6 +1948,7 @@ GranuleSettler::Status GranuleSettler::_try_settle(GranuleState &r_state, double
 		if (failed) {
 			return STATUS_FAILED;
 		}
+		_hold_between_plates();
 		speed = Math::sqrt(squared);
 		steps++;
 		if (progress && steps % 16 == 0) {

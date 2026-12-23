@@ -38,7 +38,7 @@ using namespace ClosedMeshInternal;
 // The first bytes of a body written by `to_bytes`, "GRNB", and the version of
 // what follows. The last four are a hash of all before them.
 static constexpr uint32_t BYTES_MAGIC = 0x424e5247;
-static constexpr uint32_t BYTES_VERSION = 1;
+static constexpr uint32_t BYTES_VERSION = 2; // The first had no plates.
 
 static Vec3d _to_vec3d(const Vector3 &p_v) {
 	return { p_v.x, p_v.y, p_v.z };
@@ -53,6 +53,21 @@ void GranuleBody::_pose() {
 	LocalVector<GranuleSkin::Motion> motions;
 	GranuleSkin::get_motions(state, lattice, motions);
 	skin.pose(motions, surface_points.ptr(), mesh->vertices.ptrw());
+	if (plate_floor == -Math::INF && plate_lid == Math::INF) {
+		return;
+	}
+	for (Vec3d &v : mesh->vertices) {
+		const double height = plate_normal.dot(v);
+		v = v + plate_normal * (CLAMP(height, plate_floor, plate_lid) - height);
+	}
+}
+
+void GranuleBody::_set_plates(double p_floor, double p_lid) {
+	// Plates that have met leave nothing to be flattened to.
+	const bool is_open = p_floor < p_lid;
+	plate_normal = { 0.0, 1.0, 0.0 };
+	plate_floor = is_open ? p_floor : -Math::INF;
+	plate_lid = is_open ? p_lid : Math::INF;
 }
 
 // Ties the mesh as it is to the granules as they are.
@@ -102,6 +117,9 @@ PackedByteArray GranuleBody::to_bytes() const {
 	writer.add_uint32(BYTES_VERSION);
 	material->write(writer);
 	writer.add_double(cut_refine_length);
+	for (double value : { plate_normal.x, plate_normal.y, plate_normal.z, plate_floor, plate_lid }) {
+		writer.add_double(value);
+	}
 	for (int i = 0; i < 3; i++) {
 		writer.add_uint32(state.dims[i]);
 	}
@@ -146,7 +164,8 @@ PackedByteArray GranuleBody::to_bytes() const {
 
 Ref<GranuleBody> GranuleBody::from_bytes(const PackedByteArray &p_bytes) {
 	ERR_FAIL_COND_V_MSG(p_bytes.size() < 12 || decode_uint32(p_bytes.ptr()) != BYTES_MAGIC, Ref<GranuleBody>(), "These bytes are not a GranuleBody.");
-	ERR_FAIL_COND_V_MSG(decode_uint32(p_bytes.ptr() + 4) != BYTES_VERSION, Ref<GranuleBody>(), vformat("These bytes are a GranuleBody of version %d, and this engine reads version %d.", decode_uint32(p_bytes.ptr() + 4), BYTES_VERSION));
+	const uint32_t version = decode_uint32(p_bytes.ptr() + 4);
+	ERR_FAIL_COND_V_MSG(version == 0 || version > BYTES_VERSION, Ref<GranuleBody>(), vformat("These bytes are a GranuleBody of version %d, and this engine reads versions up to %d.", version, BYTES_VERSION));
 	const char *damaged = "These bytes are a damaged GranuleBody.";
 	const int64_t size = p_bytes.size() - 4;
 	ERR_FAIL_COND_V_MSG(p_bytes.size() > INT32_MAX || hash_murmur3_buffer(p_bytes.ptr(), size) != decode_uint32(p_bytes.ptr() + size), Ref<GranuleBody>(), damaged);
@@ -158,6 +177,12 @@ Ref<GranuleBody> GranuleBody::from_bytes(const PackedByteArray &p_bytes) {
 	read_material.instantiate();
 	bool valid = read_material->read(reader);
 	body->cut_refine_length = reader.get_double();
+	if (version >= 2) {
+		for (double *value : { &body->plate_normal.x, &body->plate_normal.y, &body->plate_normal.z, &body->plate_floor, &body->plate_lid }) {
+			*value = reader.get_double();
+		}
+		valid = valid && Math::abs(body->plate_normal.length_squared() - 1.0) < 1e-6 && body->plate_floor < body->plate_lid;
+	}
 	GranuleState &state = body->state;
 	double cells = 1.0;
 	for (int i = 0; i < 3; i++) {
@@ -223,6 +248,9 @@ Ref<GranuleBody> GranuleBody::copy() const {
 		body->mesh = mesh->copy();
 	}
 	body->cut_refine_length = cut_refine_length;
+	body->plate_normal = plate_normal;
+	body->plate_floor = plate_floor;
+	body->plate_lid = plate_lid;
 	return body;
 }
 
@@ -345,6 +373,10 @@ Dictionary GranuleBody::settle(const Array &p_others, const Dictionary &p_option
 	cancel_flag.clear();
 	progress.set(1000);
 	if (status == GranuleSettler::STATUS_CALM || status == GranuleSettler::STATUS_OUT_OF_TIME) {
+		double floor_height;
+		double lid_height;
+		settler.get_plate_heights(floor_height, lid_height);
+		_set_plates(floor_height, lid_height);
 		_pose();
 	}
 	result["status"] = SettleStatus(status);
@@ -525,6 +557,9 @@ void GranuleBody::transform(const Transform3D &p_transform) {
 	for (Matrix3f &rotation : state.rotations) {
 		rotation = (turn * Matrix3d::from(rotation)).orthonormalized().to_float();
 	}
+	plate_normal = (turn * plate_normal).normalized();
+	plate_floor += plate_normal.dot(origin);
+	plate_lid += plate_normal.dot(origin);
 	_pose();
 }
 
@@ -579,6 +614,7 @@ void GranuleBody::set_positions(const PackedVector3Array &p_positions) {
 	GranuleLattice lattice;
 	lattice.build(state);
 	lattice.fit_rotations(state);
+	_set_plates(-Math::INF, Math::INF);
 	_pose();
 }
 
