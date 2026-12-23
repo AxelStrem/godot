@@ -114,6 +114,9 @@ static constexpr double SKIN_REACH = 2.2;
 static constexpr double MAX_INVERSE = 6.0;
 static constexpr double MAX_LATTICE_CELLS = 1 << 24;
 static constexpr int32_t MAX_GRANULES = 1 << 21;
+// Of 64 points in a cell, how many have to be inside for it to be filled where the
+// body is thin: about a tenth.
+static constexpr int MIN_POINTS_INSIDE = 7;
 
 const int32_t ClosedMeshInternal::BOND_DIRECTIONS[BOND_COUNT][3] = {
 	{ 1, 0, 0 },
@@ -194,21 +197,27 @@ bool GranuleState::fill(const Vec3d *p_vertices, int32_t p_vertex_count, const i
 	cell_size = { size.x / dims[0], size.y / dims[1], size.z / dims[2] };
 	lattice_origin = low;
 
-	// Upright lines through the centers of the cells, and where they leave the
-	// mesh or enter it. Edges are decided in one direction, and as if the line
-	// were a little to the side of a vertex, so that no line slips through
-	// between two triangles.
+	// Upright lines through the cells, one through the center of each or more, and
+	// where they leave the mesh or enter it. Edges are decided in one direction,
+	// and as if the line were a little to the side of a vertex, so that no line
+	// slips through between two triangles.
 	struct Crossing {
 		int32_t next;
 		int32_t change;
 		double height;
 	};
-	LocalVector<Crossing> crossings;
-	LocalVector<int32_t> columns;
-	columns.resize(dims[0] * dims[2]);
-	for (int32_t &column : columns) {
-		column = -1;
-	}
+	struct Lines {
+		LocalVector<Crossing> crossings;
+		LocalVector<int32_t> columns;
+
+		bool is_inside(int32_t p_column, double p_height) const {
+			int32_t winding = 0;
+			for (int32_t i = columns[p_column]; i != -1; i = crossings[i].next) {
+				winding += crossings[i].height > p_height ? crossings[i].change : 0;
+			}
+			return winding > 0;
+		}
+	};
 	const auto is_left = [&](int32_t p_from, int32_t p_to, double p_x, double p_z) {
 		const bool turned = p_from > p_to;
 		const Vec3d &a = p_vertices[turned ? p_to : p_from];
@@ -218,54 +227,185 @@ bool GranuleState::fill(const Vec3d *p_vertices, int32_t p_vertex_count, const i
 		const double side = dx * (p_z - a.z) - dz * (p_x - a.x);
 		return (side != 0.0 ? side > 0.0 : (dz != 0.0 ? dz < 0.0 : dx > 0.0)) != turned;
 	};
-	for (int32_t t = 0; t < p_triangle_count; t++) {
-		const int32_t *corners = p_triangles + t * 3;
-		const Vec3d &a = p_vertices[corners[0]];
-		const Vec3d &b = p_vertices[corners[1]];
-		const Vec3d &c = p_vertices[corners[2]];
-		const int32_t from_x = MAX(int32_t((MIN(a.x, MIN(b.x, c.x)) - low.x) / cell_size.x - 0.5), 0);
-		const int32_t to_x = MIN(int32_t((MAX(a.x, MAX(b.x, c.x)) - low.x) / cell_size.x + 0.5), dims[0] - 1);
-		const int32_t from_z = MAX(int32_t((MIN(a.z, MIN(b.z, c.z)) - low.z) / cell_size.z - 0.5), 0);
-		const int32_t to_z = MIN(int32_t((MAX(a.z, MAX(b.z, c.z)) - low.z) / cell_size.z + 0.5), dims[2] - 1);
-		const Vec3d normal = (b - a).cross(c - a);
-		for (int32_t x = from_x; x <= to_x; x++) {
-			for (int32_t z = from_z; z <= to_z; z++) {
-				const double px = low.x + (x + 0.5) * cell_size.x;
-				const double pz = low.z + (z + 0.5) * cell_size.z;
-				const bool side = is_left(corners[0], corners[1], px, pz);
-				if (is_left(corners[1], corners[2], px, pz) != side || is_left(corners[2], corners[0], px, pz) != side) {
-					continue;
+	// So many to a side of a cell.
+	const auto find_crossings = [&](int32_t p_per_side, Lines &r_lines) {
+		const int32_t count_x = dims[0] * p_per_side;
+		const int32_t count_z = dims[2] * p_per_side;
+		const double side_x = cell_size.x / p_per_side;
+		const double side_z = cell_size.z / p_per_side;
+		r_lines.columns.resize(count_x * count_z);
+		for (int32_t &column : r_lines.columns) {
+			column = -1;
+		}
+		for (int32_t t = 0; t < p_triangle_count; t++) {
+			const int32_t *corners = p_triangles + t * 3;
+			const Vec3d &a = p_vertices[corners[0]];
+			const Vec3d &b = p_vertices[corners[1]];
+			const Vec3d &c = p_vertices[corners[2]];
+			const int32_t from_x = MAX(int32_t((MIN(a.x, MIN(b.x, c.x)) - low.x) / side_x - 0.5), 0);
+			const int32_t to_x = MIN(int32_t((MAX(a.x, MAX(b.x, c.x)) - low.x) / side_x + 0.5), count_x - 1);
+			const int32_t from_z = MAX(int32_t((MIN(a.z, MIN(b.z, c.z)) - low.z) / side_z - 0.5), 0);
+			const int32_t to_z = MIN(int32_t((MAX(a.z, MAX(b.z, c.z)) - low.z) / side_z + 0.5), count_z - 1);
+			const Vec3d normal = (b - a).cross(c - a);
+			for (int32_t x = from_x; x <= to_x; x++) {
+				for (int32_t z = from_z; z <= to_z; z++) {
+					const double px = low.x + (x + 0.5) * side_x;
+					const double pz = low.z + (z + 0.5) * side_z;
+					const bool side = is_left(corners[0], corners[1], px, pz);
+					if (is_left(corners[1], corners[2], px, pz) != side || is_left(corners[2], corners[0], px, pz) != side) {
+						continue;
+					}
+					double height = a.y;
+					if (normal.y != 0.0) {
+						height -= (normal.x * (px - a.x) + normal.z * (pz - a.z)) / normal.y;
+						height = CLAMP(height, MIN(a.y, MIN(b.y, c.y)), MAX(a.y, MAX(b.y, c.y)));
+					}
+					// Seen from above, a triangle facing up runs clockwise in x and z.
+					int32_t &column = r_lines.columns[x * count_z + z];
+					r_lines.crossings.push_back({ column, side ? -1 : 1, height });
+					column = r_lines.crossings.size() - 1;
 				}
-				double height = a.y;
-				if (normal.y != 0.0) {
-					height -= (normal.x * (px - a.x) + normal.z * (pz - a.z)) / normal.y;
-					height = CLAMP(height, MIN(a.y, MIN(b.y, c.y)), MAX(a.y, MAX(b.y, c.y)));
+			}
+		}
+	};
+	Lines centers;
+	find_crossings(1, centers);
+	LocalVector<bool> filled;
+	filled.resize_initialized(dims[0] * dims[1] * dims[2]);
+	for (int32_t column = 0; column < int32_t(centers.columns.size()); column++) {
+		for (int32_t y = 0; y < dims[1]; y++) {
+			filled[get_cell_number(column / dims[2], y, column % dims[2])] = centers.is_inside(column, low.y + (y + 0.5) * cell_size.y);
+		}
+	}
+	const auto is_cell = [&](int32_t p_x, int32_t p_y, int32_t p_z) {
+		return p_x >= 0 && p_y >= 0 && p_z >= 0 && p_x < dims[0] && p_y < dims[1] && p_z < dims[2];
+	};
+	const auto is_filled = [&](int32_t p_x, int32_t p_y, int32_t p_z) {
+		return is_cell(p_x, p_y, p_z) && filled[get_cell_number(p_x, p_y, p_z)];
+	};
+
+	// A limb about as thin as a cell that runs at a slant has few centers in it,
+	// and these make rows that hang together by an edge or not at all, which
+	// scatter as the body settles. There, cells that are partly inside are taken as
+	// well. A place is thick where a block of two cells each way is filled, or one
+	// cell along an axis that has only one.
+	LocalVector<bool> thick;
+	thick.resize_initialized(filled.size());
+	const int32_t block[3] = { MIN(dims[0], 2), MIN(dims[1], 2), MIN(dims[2], 2) };
+	for (int32_t z = 0; z <= dims[2] - block[2]; z++) {
+		for (int32_t y = 0; y <= dims[1] - block[1]; y++) {
+			for (int32_t x = 0; x <= dims[0] - block[0]; x++) {
+				bool is_full = true;
+				for (int i = 0; i < 8 && is_full; i++) {
+					is_full = filled[get_cell_number(x + (i & 1) % block[0], y + (i >> 1 & 1) % block[1], z + (i >> 2) % block[2])];
 				}
-				// Seen from above, a triangle facing up runs clockwise in x and z.
-				int32_t &column = columns[x * dims[2] + z];
-				crossings.push_back({ column, side ? -1 : 1, height });
-				column = crossings.size() - 1;
+				for (int i = 0; i < 8 && is_full; i++) {
+					thick[get_cell_number(x + (i & 1) % block[0], y + (i >> 1 & 1) % block[1], z + (i >> 2) % block[2])] = true;
+				}
 			}
 		}
 	}
-	LocalVector<bool> filled;
-	filled.resize_initialized(dims[0] * dims[1] * dims[2]);
-	for (int32_t column = 0; column < int32_t(columns.size()); column++) {
-		for (int32_t y = 0; y < dims[1]; y++) {
-			const double height = low.y + (y + 0.5) * cell_size.y;
-			int32_t winding = 0;
-			for (int32_t i = columns[column]; i != -1; i = crossings[i].next) {
-				winding += crossings[i].height > height ? crossings[i].change : 0;
+	// Which of 4 by 4 by 4 points in a cell are inside: y goes up by one bit, z by
+	// 4 and x by 16.
+	Lines fine_lines;
+	find_crossings(4, fine_lines);
+	const auto get_points_inside = [&](int32_t p_x, int32_t p_y, int32_t p_z) {
+		uint64_t points = 0;
+		for (int i = 0; i < 16; i++) {
+			const int32_t column = (p_x * 4 + i / 4) * dims[2] * 4 + p_z * 4 + i % 4;
+			for (int k = 0; k < 4 && fine_lines.columns[column] != -1; k++) {
+				if (fine_lines.is_inside(column, low.y + (p_y + (k + 0.5) * 0.25) * cell_size.y)) {
+					points |= uint64_t(1) << (i * 4 + k);
+				}
 			}
-			filled[get_cell_number(column / dims[2], y, column % dims[2])] = winding > 0;
+		}
+		return points;
+	};
+	// Whether the material goes on through the side between two cells, the second
+	// of which is further along the axis.
+	const auto is_open_between = [](uint64_t p_points, uint64_t p_next_points, int p_axis) {
+		switch (p_axis) {
+			case 0:
+				return (p_points >> 48 & p_next_points) != 0;
+			case 1:
+				return (p_points >> 3 & p_next_points & 0x1111111111111111) != 0;
+			default:
+				return (p_points >> 12 & p_next_points & 0x000f000f000f000f) != 0;
+		}
+	};
+	struct Candidate {
+		int32_t cell[3];
+	};
+	// By how many points are inside.
+	LocalVector<Candidate> candidates[65];
+	for (int32_t z = 0; z < dims[2]; z++) {
+		for (int32_t y = 0; y < dims[1]; y++) {
+			for (int32_t x = 0; x < dims[0]; x++) {
+				bool is_thin = !filled[get_cell_number(x, y, z)];
+				for (int i = 0; i < 6 && is_thin; i++) {
+					const int32_t *direction = BOND_DIRECTIONS[i];
+					is_thin = !is_cell(x + direction[0], y + direction[1], z + direction[2]) || !thick[get_cell_number(x + direction[0], y + direction[1], z + direction[2])];
+				}
+				if (!is_thin) {
+					continue;
+				}
+				int inside = 0;
+				for (uint64_t points = get_points_inside(x, y, z); points != 0; points &= points - 1) {
+					inside++;
+				}
+				if (inside >= MIN_POINTS_INSIDE) {
+					candidates[inside].push_back({ { x, y, z } });
+				}
+			}
+		}
+	}
+	// The fullest first. One that would be bonded to a filled cell which the
+	// material does not lead to nearby is left out, as it would tie two limbs
+	// together across the gap between them.
+	for (int inside = 64; inside >= MIN_POINTS_INSIDE; inside--) {
+		for (const Candidate &candidate : candidates[inside]) {
+			const int32_t *cell = candidate.cell;
+			// The cells around, x going up fastest and z slowest.
+			uint64_t points[27];
+			for (int i = 0; i < 27; i++) {
+				const int32_t x = cell[0] + i % 3 - 1;
+				const int32_t y = cell[1] + i / 3 % 3 - 1;
+				const int32_t z = cell[2] + i / 9 - 1;
+				points[i] = is_cell(x, y, z) ? get_points_inside(x, y, z) : 0;
+			}
+			bool reached[27] = {};
+			int open[27] = { 13 };
+			reached[13] = true;
+			for (int from = 0, to = 1; from < to; from++) {
+				const int i = open[from];
+				const int places[3] = { i % 3, i / 3 % 3, i / 9 };
+				const int strides[3] = { 1, 3, 9 };
+				for (int d = 0; d < 6; d++) {
+					const int axis = d / 2;
+					const bool is_up = d % 2 == 0;
+					if (places[axis] == (is_up ? 2 : 0)) {
+						continue;
+					}
+					const int next = i + (is_up ? strides[axis] : -strides[axis]);
+					if (!reached[next] && is_open_between(points[is_up ? i : next], points[is_up ? next : i], axis)) {
+						reached[next] = true;
+						open[to++] = next;
+					}
+				}
+			}
+			bool is_joined = true;
+			for (int d = 0; d < BOND_COUNT && is_joined; d++) {
+				const int32_t *direction = BOND_DIRECTIONS[d];
+				is_joined = reached[13 + direction[0] + direction[1] * 3 + direction[2] * 9] || !is_filled(cell[0] + direction[0], cell[1] + direction[1], cell[2] + direction[2]);
+			}
+			if (is_joined) {
+				filled[get_cell_number(cell[0], cell[1], cell[2])] = true;
+			}
 		}
 	}
 
-	// Where the mesh is so thin that it has no center of a cell in it, the cells
-	// it passes through are taken.
-	const auto is_filled = [&](int32_t p_x, int32_t p_y, int32_t p_z) {
-		return p_x >= 0 && p_y >= 0 && p_z >= 0 && p_x < dims[0] && p_y < dims[1] && p_z < dims[2] && filled[get_cell_number(p_x, p_y, p_z)];
-	};
+	// Where the mesh is thinner still and nothing near is filled, the cells it
+	// passes through are taken.
 	sample_triangles<true>(p_vertices, p_triangles, p_triangle_count, p_spacing * 0.5, [&](int32_t p_triangle, double p_u, double p_v, double p_area) {
 		const Vec3d &a = p_vertices[p_triangles[p_triangle * 3]];
 		const Vec3d ab = p_vertices[p_triangles[p_triangle * 3 + 1]] - a;

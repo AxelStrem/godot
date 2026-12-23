@@ -50,7 +50,7 @@
 			<param index="2" name="material" type="GranuleMaterial" />
 			<description>
 				Returns a body that fills [param mesh], or [code]null[/code] with an error if it cannot be made. The mesh is copied. Its volume times the density of [param material] is the mass.
-				[param spacing] is about how far apart the granules are. It is changed a little along each axis so that a whole number of them fits. Two layers are enough for a slice to bend, and one is possible. Half the spacing makes 8 times as many granules and about 16 times the work.
+				[param spacing] is about how far apart the granules are. It is changed a little along each axis so that a whole number of them fits. Two layers are enough for a slice to bend, and one is possible. Limbs thinner than about two granules are filled more fully than the rest, so that they hang together whichever way they run. Half the spacing makes 8 times as many granules and about 16 times the work.
 				The surface can only bend at its vertices, so call [method ClosedMesh.refine] first, with a length near the spacing.
 			</description>
 		</method>
