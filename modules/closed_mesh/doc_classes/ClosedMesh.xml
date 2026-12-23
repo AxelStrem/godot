@@ -259,6 +259,19 @@
 				Triangles that lie in one plane and have the same kind and data are divided as one face, so a mesh does not grow with each cut.
 			</description>
 		</method>
+		<method name="split_by_mesh" qualifiers="const">
+			<return type="ClosedMesh[]" />
+			<param index="0" name="cutter" type="ClosedMesh" />
+			<param index="1" name="cut_kind" type="int" default="0" />
+			<param index="2" name="cut_data" type="PackedFloat32Array" default="PackedFloat32Array()" />
+			<description>
+				Splits the mesh by the surface of [param cutter], which may have any shape, and returns two meshes: the part outside the cutter, and the part inside it. A side that holds less than [member min_volume] is [code]null[/code]. This mesh and the cutter stay as they are.
+				Divided triangles keep their kind and data. The faces the cut makes get the data [param cut_data], as in [method split], and as their kind the sum of [param cut_kind] and the kind of the cutter's triangle they lie on. Both sides get the same kinds, so the flat parts of a cut that is not flat as a whole can be told apart.
+				Triangles that lie in one plane and have the same kind and data are divided as one face, also those of the cutter.
+				What is closer to the cutter than [member snap_distance] is taken as on it, so cutting a part again where it was cut leaves it whole. Where the cut runs along a face the mesh has already, one of the sides may keep that face with its own kind.
+				[b]Note:[/b] For a flat cut, [method split] is faster.
+			</description>
+		</method>
 		<method name="to_bytes" qualifiers="const">
 			<return type="PackedByteArray" />
 			<description>

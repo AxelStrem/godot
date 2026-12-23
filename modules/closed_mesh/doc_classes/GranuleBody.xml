@@ -196,6 +196,16 @@
 				The surface is cut by [method ClosedMesh.split], which [param cut_kind] and [param cut_data] are for. Volumes and masses of the parts add up to those of the whole, and each keeps its shape, temperatures and doneness until it settles again.
 			</description>
 		</method>
+		<method name="split_by_mesh" qualifiers="const">
+			<return type="GranuleBody[]" />
+			<param index="0" name="cutter" type="ClosedMesh" />
+			<param index="1" name="cut_kind" type="int" default="0" />
+			<param index="2" name="cut_data" type="PackedFloat32Array" default="PackedFloat32Array()" />
+			<description>
+				Cuts the body by the surface of [param cutter], which may have any shape, and returns two bodies: the part outside the cutter, and the part inside it. If nothing is on one side, that one is [code]null[/code]. This body is not changed.
+				The surface is cut by [method ClosedMesh.split_by_mesh], which [param cut_kind] and [param cut_data] are for. All else is as in [method split].
+			</description>
+		</method>
 		<method name="to_bytes" qualifiers="const">
 			<return type="PackedByteArray" />
 			<description>

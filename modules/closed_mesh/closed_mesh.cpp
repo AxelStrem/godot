@@ -32,6 +32,7 @@
 
 #include "core/io/marshalls.h"
 #include "core/object/class_db.h"
+#include "core/templates/hash_map.h"
 
 #include <manifold/manifold.h>
 
@@ -147,25 +148,27 @@ Ref<ClosedMesh> ClosedMesh::_build(const Parts &p_parts) {
 		triangles_w[i] = vertex_map[p_parts.triangles[i]];
 	}
 
-	// The cut's row may be one the mesh has.
+	// A row of the cut may be one the mesh has.
 	const int32_t row_count = source.row_kinds.size();
 	const size_t data_bytes = sizeof(float) * source.data_size;
-	int32_t cut_row = row_count;
-	if (p_parts.cut_data || source.data_size == 0) {
+	LocalVector<int32_t> cut_rows;
+	for (uint32_t k = 0; k < p_parts.cut_kinds.size(); k++) {
+		int32_t cut_row = row_count + k;
 		for (int32_t i = 0; i < row_count; i++) {
-			if (source.row_kinds[i] == p_parts.cut_kind && (data_bytes == 0 || memcmp(source.row_data.ptr() + i * source.data_size, p_parts.cut_data, data_bytes) == 0)) {
+			if (source.row_kinds[i] == p_parts.cut_kinds[k] && (data_bytes == 0 || memcmp(source.row_data.ptr() + i * source.data_size, p_parts.cut_data, data_bytes) == 0)) {
 				cut_row = i;
 				break;
 			}
 		}
+		cut_rows.push_back(cut_row);
 	}
 	LocalVector<int32_t> row_map;
-	row_map.resize_initialized(row_count + 1);
+	row_map.resize_initialized(row_count + cut_rows.size());
 	LocalVector<int32_t> used_rows;
 	mesh->rows.resize_uninitialized(p_parts.rows.size());
 	int32_t *rows_w = mesh->rows.ptrw();
 	for (uint32_t i = 0; i < p_parts.rows.size(); i++) {
-		const int32_t row = p_parts.rows[i] == PlaneSplitter::CUT_ROW ? cut_row : p_parts.rows[i];
+		const int32_t row = p_parts.rows[i] < 0 ? cut_rows[PlaneSplitter::CUT_ROW - p_parts.rows[i]] : p_parts.rows[i];
 		if (row_map[row] == 0) {
 			used_rows.push_back(row);
 			row_map[row] = used_rows.size();
@@ -178,9 +181,9 @@ Ref<ClosedMesh> ClosedMesh::_build(const Parts &p_parts) {
 	float *data_w = mesh->row_data.ptrw();
 	for (uint32_t i = 0; i < used_rows.size(); i++) {
 		const int32_t row = used_rows[i];
-		kinds_w[i] = row == row_count ? p_parts.cut_kind : source.row_kinds[row];
+		kinds_w[i] = row >= row_count ? p_parts.cut_kinds[row - row_count] : source.row_kinds[row];
 		if (data_bytes > 0) {
-			memcpy(data_w + i * source.data_size, row == row_count ? p_parts.cut_data : source.row_data.ptr() + row * source.data_size, data_bytes);
+			memcpy(data_w + i * source.data_size, row >= row_count ? p_parts.cut_data : source.row_data.ptr() + row * source.data_size, data_bytes);
 		}
 	}
 	return mesh;
@@ -531,7 +534,7 @@ TypedArray<ClosedMesh> ClosedMesh::split(const Plane &p_plane, int p_cut_kind, c
 	}
 	Parts parts;
 	parts.source = this;
-	parts.cut_kind = p_cut_kind;
+	parts.cut_kinds.push_back(p_cut_kind);
 	parts.cut_data = cut_data.ptr();
 	Ref<ClosedMesh> made[2];
 	if (splitter.divide(true) || splitter.divide(false)) {
@@ -588,11 +591,29 @@ bool ClosedMesh::_split_with_manifold(const PlaneSplitter &p_splitter, const Par
 		box_vertices.push_back(base + u * (i & 1 ? 1.0 : -1.0) + w * (i & 2 ? 1.0 : -1.0) + normal * (i & 4 ? radius * 4.0 : 0.0));
 	}
 	const Ref<ClosedMesh> box = create_box(Vector3(1, 1, 1));
+	LocalVector<int32_t> box_rows;
+	box_rows.resize_initialized(box->rows.size());
 
-	const manifold::MeshGL64 mesh = _to_manifold(snapped.ptr(), snapped.size(), triangles.ptr(), rows.ptr(), rows.size());
+	Parts cut;
+	cut.vertices = snapped.ptr();
+	cut.cut_kinds = p_cut.cut_kinds;
+	cut.cut_data = p_cut.cut_data;
+	if (!_divide_with_manifold(cut, box_vertices, box->triangles, box_rows, r_halves)) {
+		return false;
+	}
+	for (int i = 0; i < 2; i++) {
+		if (r_halves[i].is_valid()) {
+			r_halves[i]->fallback_cut_count++;
+		}
+	}
+	return true;
+}
+
+bool ClosedMesh::_divide_with_manifold(const Parts &p_cut, const LocalVector<Vec3d> &p_cutter_vertices, const Vector<int32_t> &p_cutter_triangles, const LocalVector<int32_t> &p_cutter_rows, Ref<ClosedMesh> r_halves[2]) const {
+	const manifold::MeshGL64 mesh = _to_manifold(p_cut.vertices, vertices.size(), triangles.ptr(), rows.ptr(), rows.size());
 	const uint32_t mesh_id = mesh.runOriginalID[0];
 	const manifold::Manifold solid(mesh);
-	const manifold::Manifold cutter(_to_manifold(box_vertices.ptr(), 8, box->triangles.ptr(), box->rows.ptr(), box->rows.size()));
+	const manifold::Manifold cutter(_to_manifold(p_cutter_vertices.ptr(), p_cutter_vertices.size(), p_cutter_triangles.ptr(), p_cutter_rows.ptr(), p_cutter_rows.size()));
 	if (solid.Status() != manifold::Manifold::Error::NoError || cutter.Status() != manifold::Manifold::Error::NoError) {
 		return false;
 	}
@@ -609,7 +630,7 @@ bool ClosedMesh::_split_with_manifold(const PlaneSplitter &p_splitter, const Par
 		const LocalVector<Vec3d> out_vertices = _get_manifold_vertices(out);
 		Parts parts;
 		parts.source = this;
-		parts.cut_kind = p_cut.cut_kind;
+		parts.cut_kinds = p_cut.cut_kinds;
 		parts.cut_data = p_cut.cut_data;
 		parts.vertices = out_vertices.ptr();
 		parts.vertex_count = out_vertices.size();
@@ -618,16 +639,243 @@ bool ClosedMesh::_split_with_manifold(const PlaneSplitter &p_splitter, const Par
 		}
 		for (size_t run = 0; run < out.runOriginalID.size(); run++) {
 			for (uint64_t t = out.runIndex[run] / 3; t < out.runIndex[run + 1] / 3; t++) {
-				parts.rows.push_back(out.runOriginalID[run] == mesh_id ? int32_t(out.faceID[t]) : PlaneSplitter::CUT_ROW);
+				const int32_t row = out.faceID[t];
+				parts.rows.push_back(out.runOriginalID[run] == mesh_id ? row : PlaneSplitter::CUT_ROW - row);
 			}
 		}
 		if (!_find_flaw(parts.vertex_count, parts.triangles.ptr(), parts.rows.size()).is_empty()) {
 			return false;
 		}
 		r_halves[i] = _build(parts);
-		r_halves[i]->fallback_cut_count++;
 	}
 	return true;
+}
+
+// Moves points closer than `p_snap` to the triangles onto them: to a vertex if one
+// is that close, else to an edge, else to a face. Two surfaces that nearly
+// coincide would otherwise enclose slivers between them.
+static void _snap_to_triangles(LocalVector<Vec3d> &r_points, const LocalVector<Vec3d> &p_vertices, const Vector<int32_t> &p_triangles, double p_snap) {
+	struct Entry {
+		double x;
+		uint32_t id;
+		bool operator<(const Entry &p_other) const { return x < p_other.x || (x == p_other.x && id < p_other.id); }
+	};
+	struct Target {
+		Vec3d place;
+		double distance = Math::INF;
+		int rank = 3;
+	};
+	LocalVector<Entry> order;
+	order.reserve(r_points.size());
+	for (uint32_t i = 0; i < r_points.size(); i++) {
+		order.push_back({ r_points[i].x, i });
+	}
+	order.sort();
+	LocalVector<Target> targets;
+	targets.resize(r_points.size());
+
+	for (int64_t t = 0; t < p_triangles.size(); t += 3) {
+		const Vec3d corners[3] = { p_vertices[p_triangles[t]], p_vertices[p_triangles[t + 1]], p_vertices[p_triangles[t + 2]] };
+		const Vec3d &a = corners[0];
+		const Vec3d &b = corners[1];
+		const Vec3d &c = corners[2];
+		const Vec3d low = { MIN(a.x, MIN(b.x, c.x)) - p_snap, MIN(a.y, MIN(b.y, c.y)) - p_snap, MIN(a.z, MIN(b.z, c.z)) - p_snap };
+		const Vec3d high = { MAX(a.x, MAX(b.x, c.x)) + p_snap, MAX(a.y, MAX(b.y, c.y)) + p_snap, MAX(a.z, MAX(b.z, c.z)) + p_snap };
+		const Vec3d normal = (b - a).cross(c - a).normalized();
+		uint32_t first = 0;
+		uint32_t end = order.size();
+		while (first < end) {
+			const uint32_t middle = (first + end) / 2;
+			if (order[middle].x < low.x) {
+				first = middle + 1;
+			} else {
+				end = middle;
+			}
+		}
+		for (uint32_t i = first; i < order.size() && order[i].x <= high.x; i++) {
+			const Vec3d &p = r_points[order[i].id];
+			if (p.y < low.y || p.y > high.y || p.z < low.z || p.z > high.z) {
+				continue;
+			}
+			const double height = normal.dot(p - a);
+			if (Math::abs(height) > p_snap) {
+				continue;
+			}
+			Target &target = targets[order[i].id];
+			const auto offer = [&](const Vec3d &p_place, int p_rank) {
+				const double distance = (p_place - p).length();
+				if (distance <= p_snap && (p_rank < target.rank || (p_rank == target.rank && distance < target.distance))) {
+					target.place = p_place;
+					target.distance = distance;
+					target.rank = p_rank;
+				}
+			};
+			bool within = true;
+			for (int k = 0; k < 3; k++) {
+				const Vec3d &from = corners[k];
+				const Vec3d edge = corners[(k + 1) % 3] - from;
+				offer(from, 0);
+				const double along = edge.dot(p - from);
+				if (along > 0.0 && along < edge.length_squared()) {
+					offer(from + edge * (along / edge.length_squared()), 1);
+				}
+				within = within && normal.dot(edge.cross(p - from)) > 0.0;
+			}
+			if (within) {
+				offer(p - normal * height, 2);
+			}
+		}
+	}
+	for (uint32_t i = 0; i < r_points.size(); i++) {
+		if (targets[i].rank < 3) {
+			r_points[i] = targets[i].place;
+		}
+	}
+}
+
+TypedArray<ClosedMesh> ClosedMesh::split_by_mesh(const Ref<ClosedMesh> &p_cutter, int p_cut_kind, const PackedFloat32Array &p_cut_data) const {
+	TypedArray<ClosedMesh> halves;
+	halves.resize(2);
+	ERR_FAIL_COND_V_MSG(p_cutter.is_null(), halves, "A ClosedMesh can be split by another one only.");
+	ERR_FAIL_COND_V_MSG(!p_cut_data.is_empty() && p_cut_data.size() != data_size, halves, vformat("The triangles of this mesh carry %d floats, and the cut was given %d.", data_size, p_cut_data.size()));
+	if (triangles.is_empty()) {
+		return halves;
+	}
+	if (p_cutter->triangles.is_empty() || !get_aabb().intersects_inclusive(p_cutter->get_aabb())) {
+		halves[0] = copy();
+		return halves;
+	}
+
+	PackedFloat32Array cut_data = p_cut_data;
+	if (cut_data.is_empty()) {
+		cut_data.resize_initialized(data_size);
+	}
+	Parts parts;
+	parts.cut_data = cut_data.ptr();
+	// The cutter's data is of no use here, so rows that differ by it alone are one.
+	HashMap<int32_t, int32_t> places;
+	LocalVector<int32_t> place_of;
+	for (int32_t kind : p_cutter->row_kinds) {
+		HashMap<int32_t, int32_t>::Iterator place = places.find(kind);
+		if (!place) {
+			place = places.insert(kind, parts.cut_kinds.size());
+			parts.cut_kinds.push_back(int32_t(uint32_t(p_cut_kind) + uint32_t(kind)));
+		}
+		place_of.push_back(place->value);
+	}
+	LocalVector<int32_t> cutter_rows;
+	cutter_rows.reserve(p_cutter->rows.size());
+	for (int32_t row : p_cutter->rows) {
+		cutter_rows.push_back(place_of[row]);
+	}
+	// Snapping can push a vertex over the edge of a thin triangle, and Manifold may
+	// lose a part of a mesh that overlaps itself. It shows in the volumes, which
+	// then differ by more than moving the surface that far can explain, and the cut
+	// is made without snapping.
+	const double volume = get_volume();
+	const double max_error = snap_distance * get_surface_area() + volume * 1e-9;
+	double error = Math::INF;
+	Ref<ClosedMesh> made[2];
+	for (const bool snap : { true, false }) {
+		LocalVector<Vec3d> mesh_vertices(vertices.span());
+		LocalVector<Vec3d> cutter_vertices(p_cutter->vertices.span());
+		if (snap) {
+			_snap_to_triangles(mesh_vertices, cutter_vertices, p_cutter->triangles, snap_distance);
+			_snap_to_triangles(cutter_vertices, mesh_vertices, triangles, snap_distance);
+		}
+		parts.vertices = mesh_vertices.ptr();
+		Ref<ClosedMesh> tried[2];
+		if (!_divide_with_manifold(parts, cutter_vertices, p_cutter->triangles, cutter_rows, tried)) {
+			continue;
+		}
+		double sum = 0.0;
+		for (const Ref<ClosedMesh> &half : tried) {
+			sum += half.is_valid() ? half->get_volume() : 0.0;
+		}
+		if (Math::abs(sum - volume) < error) {
+			error = Math::abs(sum - volume);
+			made[0] = tried[0];
+			made[1] = tried[1];
+		}
+		if (error <= max_error) {
+			break;
+		}
+	}
+	ERR_FAIL_COND_V_MSG(error == Math::INF, halves, "This mesh cannot be split by this cutter.");
+	for (int i = 0; i < 2; i++) {
+		if (made[1 - i].is_null()) {
+			// Not cut, so it stays exactly as it is.
+			halves[i] = copy();
+			return halves;
+		}
+	}
+	for (int i = 0; i < 2; i++) {
+		if (made[i]->get_volume() >= min_volume) {
+			halves[i] = made[i];
+		}
+	}
+	return halves;
+}
+
+// Says for each point whether it is inside, by the faces above it: each counts
+// for one if it faces up, and against if down. Whether a face is above a point is
+// put together from its edges, and both faces of an edge see it alike, so that a
+// point right below an edge or a vertex is not counted twice or missed.
+LocalVector<bool> ClosedMesh::_find_inside(const Vector<Vec3d> &p_points) const {
+	LocalVector<bool> inside;
+	inside.resize_initialized(p_points.size());
+	if (triangles.is_empty()) {
+		return inside;
+	}
+	Vec3d low = vertices[0];
+	Vec3d high = vertices[0];
+	for (const Vec3d &v : vertices) {
+		low = { MIN(low.x, v.x), MIN(low.y, v.y), MIN(low.z, v.z) };
+		high = { MAX(high.x, v.x), MAX(high.y, v.y), MAX(high.z, v.z) };
+	}
+	const Vec3d *v = vertices.ptr();
+	const int32_t *corners = triangles.ptr();
+	for (int64_t i = 0; i < p_points.size(); i++) {
+		const Vec3d &p = p_points[i];
+		if (p.x < low.x || p.y < low.y || p.z < low.z || p.x > high.x || p.y > high.y || p.z > high.z) {
+			continue;
+		}
+		int winding = 0;
+		for (int64_t t = 0; t < triangles.size(); t += 3) {
+			int covers = 0;
+			for (int k = 0; k < 3; k++) {
+				const Vec3d &from = v[corners[t + k]];
+				const Vec3d &to = v[corners[t + (k + 1) % 3]];
+				const bool rising = from.x <= p.x;
+				if (rising == (to.x <= p.x)) {
+					continue;
+				}
+				// Always from the lower end, for the same number from both faces.
+				const Vec3d &a = rising ? from : to;
+				const Vec3d &b = rising ? to : from;
+				if (a.z + (b.z - a.z) * ((p.x - a.x) / (b.x - a.x)) > p.z) {
+					covers += rising ? 1 : -1;
+				}
+			}
+			if (covers == 0) {
+				continue;
+			}
+			const Vec3d &a = v[corners[t]];
+			const Vec3d &b = v[corners[t + 1]];
+			const Vec3d &c = v[corners[t + 2]];
+			const Vec3d normal = (b - a).cross(c - a);
+			// A face standing upright is above a point as far as it reaches.
+			double height = MAX(a.y, MAX(b.y, c.y));
+			if (normal.y != 0.0) {
+				height = CLAMP(a.y - (normal.x * (p.x - a.x) + normal.z * (p.z - a.z)) / normal.y, MIN(a.y, MIN(b.y, c.y)), height);
+			}
+			if (height > p.y) {
+				winding += covers;
+			}
+		}
+		inside[i] = winding != 0;
+	}
+	return inside;
 }
 
 int ClosedMesh::get_fallback_cut_count() const {
@@ -1151,6 +1399,7 @@ void ClosedMesh::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_min_volume"), &ClosedMesh::get_min_volume);
 
 	ClassDB::bind_method(D_METHOD("split", "plane", "cut_kind", "cut_data"), &ClosedMesh::split, DEFVAL(0), DEFVAL(PackedFloat32Array()));
+	ClassDB::bind_method(D_METHOD("split_by_mesh", "cutter", "cut_kind", "cut_data"), &ClosedMesh::split_by_mesh, DEFVAL(0), DEFVAL(PackedFloat32Array()));
 	ClassDB::bind_method(D_METHOD("separate"), &ClosedMesh::separate);
 	ClassDB::bind_method(D_METHOD("get_fallback_cut_count"), &ClosedMesh::get_fallback_cut_count);
 
