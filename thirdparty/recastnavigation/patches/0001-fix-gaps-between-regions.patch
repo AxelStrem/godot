@@ -1,0 +1,75 @@
+diff --git a/thirdparty/recastnavigation/Recast/Source/RecastContour.cpp b/thirdparty/recastnavigation/Recast/Source/RecastContour.cpp
+index 5508a98a7b..a0862ff149 100644
+--- a/thirdparty/recastnavigation/Recast/Source/RecastContour.cpp
++++ b/thirdparty/recastnavigation/Recast/Source/RecastContour.cpp
+@@ -24,10 +24,12 @@
+ #include "RecastAlloc.h"
+ #include "RecastAssert.h"
+ 
++// Set on a raw contour point where three or more regions, "no region" included, meet.
++static const int RC_CORNER_VERTEX = 0x40000;
+ 
+ static int getCornerHeight(int x, int y, int i, int dir,
+ 						   const rcCompactHeightfield& chf,
+-						   bool& isBorderVertex)
++						   bool& isBorderVertex, bool& isCornerVertex)
+ {
+ 	const rcCompactSpan& s = chf.spans[i];
+ 	int ch = (int)s.y;
+@@ -76,6 +78,19 @@ static int getCornerHeight(int x, int y, int i, int dir,
+ 		}
+ 	}
+ 
++	// Every region around the corner must keep this vertex, also one that has the same neighbour
++	// on both sides of it, or their simplified outlines would differ and leave a gap between them.
++	int distinctRegs = 0;
++	for (int j = 0; j < 4; ++j)
++	{
++		bool seen = false;
++		for (int k = 0; k < j; ++k)
++			seen = seen || regs[k] == regs[j];
++		if (!seen)
++			distinctRegs++;
++	}
++	isCornerVertex = distinctRegs > 2;
++
+ 	// Check if the vertex is special edge vertex, these vertices will be removed later.
+ 	for (int j = 0; j < 4; ++j)
+ 	{
+@@ -121,9 +136,10 @@ static void walkContour(int x, int y, int i,
+ 		{
+ 			// Choose the edge corner
+ 			bool isBorderVertex = false;
++			bool isCornerVertex = false;
+ 			bool isAreaBorder = false;
+ 			int px = x;
+-			int py = getCornerHeight(x, y, i, dir, chf, isBorderVertex);
++			int py = getCornerHeight(x, y, i, dir, chf, isBorderVertex, isCornerVertex);
+ 			int pz = y;
+ 			switch(dir)
+ 			{
+@@ -144,6 +160,8 @@ static void walkContour(int x, int y, int i,
+ 			}
+ 			if (isBorderVertex)
+ 				r |= RC_BORDER_VERTEX;
++			if (isCornerVertex)
++				r |= RC_CORNER_VERTEX;
+ 			if (isAreaBorder)
+ 				r |= RC_AREA_BORDER;
+ 			points.push(px);
+@@ -223,13 +241,13 @@ static void simplifyContour(rcIntArray& points, rcIntArray& simplified,
+ 	if (hasConnections)
+ 	{
+ 		// The contour has some portals to other regions.
+-		// Add a new point to every location where the region changes.
++		// Add a new point to every location where the region changes, or where a third region touches.
+ 		for (int i = 0, ni = points.size()/4; i < ni; ++i)
+ 		{
+ 			int ii = (i+1) % ni;
+ 			const bool differentRegs = (points[i*4+3] & RC_CONTOUR_REG_MASK) != (points[ii*4+3] & RC_CONTOUR_REG_MASK);
+ 			const bool areaBorders = (points[i*4+3] & RC_AREA_BORDER) != (points[ii*4+3] & RC_AREA_BORDER);
+-			if (differentRegs || areaBorders)
++			if (differentRegs || areaBorders || (points[i*4+3] & RC_CORNER_VERTEX))
+ 			{
+ 				simplified.push(points[i*4+0]);
+ 				simplified.push(points[i*4+1]);

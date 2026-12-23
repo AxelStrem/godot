@@ -1022,6 +1022,10 @@ Files extracted from upstream source:
 - `Recast/` folder without `CMakeLists.txt`
 - `License.txt`
 
+Patches:
+
+- `0001-fix-gaps-between-regions.patch` (same cause as [recastnavigation#97](https://github.com/recastnavigation/recastnavigation/pull/97))
+
 
 ## re-spirv
 
