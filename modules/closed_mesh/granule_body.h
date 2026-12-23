@@ -51,6 +51,7 @@ class GranuleBody : public RefCounted {
 
 	using Vec3d = ClosedMeshInternal::Vec3d;
 	using GranuleState = ClosedMeshInternal::GranuleState;
+	using PlateProfile = ClosedMeshInternal::PlateProfile;
 
 public:
 	enum SettleStatus {
@@ -75,6 +76,11 @@ private:
 	Vec3d plate_normal = { 0.0, 1.0, 0.0 };
 	double plate_floor = -Math::INF;
 	double plate_lid = Math::INF;
+	// Their patterns, which turn and move along: X as it was then, and how far they
+	// have moved along that and along Z.
+	PlateProfile plate_profiles[2];
+	Vec3d plate_side = { 1.0, 0.0, 0.0 };
+	double plate_shifts[2] = {};
 	// Pieces are cut finer until no edge is much longer than those the body was
 	// made with. Zero for never.
 	double cut_refine_length = 0.0;
@@ -85,11 +91,14 @@ private:
 	bool _is_ready() const { return mesh.is_valid(); }
 	void _pose();
 	void _tie_surface();
-	void _set_plates(double p_floor, double p_lid);
+	void _set_plates(double p_floor, double p_lid, const PlateProfile &p_floor_profile = PlateProfile(), const PlateProfile &p_lid_profile = PlateProfile());
+	bool _has_profiles() const { return !plate_profiles[0].is_empty() || !plate_profiles[1].is_empty(); }
 	// Makes the bodies of the two parts of the surface, either of which may be
 	// null. The granules of the second are those marked.
 	TypedArray<GranuleBody> _divide(const TypedArray<ClosedMesh> &p_meshes, const LocalVector<bool> &p_second) const;
 	bool _set_values(Vector<float> &r_values, const PackedFloat32Array &p_values, double p_min);
+	// Null is none. Returns a message if there is something wrong with it.
+	static String _read_profile(const Variant &p_value, PlateProfile &r_profile);
 	static bool _read_motion(const Variant &p_value, LocalVector<ClosedMeshInternal::Vec2d> &r_motion);
 
 protected:

@@ -82,6 +82,11 @@ static constexpr double CONTACT_TIME = 0.06;
 // this part of the gap between the plates where that is less.
 static constexpr float PLATE_MARGIN = 0.2f;
 static constexpr float PLATE_GAP_MARGIN = 0.1f;
+// How far in front of a profile a point is told how far it is, in spacings.
+static constexpr float PROFILE_REACH = 0.05f;
+// Within how many spacings of a place it is looked up beforehand whether a profile
+// is flat. A little more than granules and points are asked for.
+static constexpr double PROFILE_RANGE = 0.25;
 // Of a cell's side, how much a point on the edge of something else stands for.
 static constexpr float EDGE_SHARE = 0.8f;
 // The time in seconds in which a pressure builds up that keeps the volume under a
@@ -1038,6 +1043,15 @@ void GranuleSettler::_move_plates(double p_time) {
 	}
 }
 
+// How far a place is in front of a plate with its profile, and the way out.
+double GranuleSettler::_get_plate_distance(int p_mover, const Vec3d &p_place, double p_reach, Vec3d &r_normal) const {
+	const double facing = p_mover == MOVER_FLOOR ? 1.0 : -1.0;
+	const Vec3d seen = { p_place.x + origin.x, p_place.y * facing - mover_offsets[p_mover], p_place.z + origin.z };
+	const double distance = _get_profile(p_mover).get_distance(seen, p_reach, r_normal);
+	r_normal.y *= facing;
+	return distance;
+}
+
 // Adds up the bonds of each granule, each times its rest direction, and gets the
 // deformation and the change of volume from that. A missing neighbor is one at
 // zero, so nothing has to be asked.
@@ -1403,11 +1417,31 @@ void GranuleSettler::_find_contacts(bool p_all) {
 		const Vec3d difference = true_place - places[i];
 
 		const Vec3d up = { 0.0, 1.0, 0.0 };
+		const auto add_profile_contact = [&](int p_mover) {
+			// Only to tell whether it still touches the same side. Points further away
+			// do not press on anything.
+			Vec3d normal;
+			_get_plate_distance(p_mover, true_place, spacing * PROFILE_RANGE, normal);
+			Contact &contact = _add_contact(i, -p_mover, p_mover, normal, 0.0, options.plate_friction, old);
+			contact.shift[0] = difference.x;
+			contact.shift[1] = difference.y;
+			contact.shift[2] = difference.z;
+		};
+		// Whatever is in front of a profile is also in front of its deepest groove,
+		// so none that could touch it is missed by its tips.
 		if (near_floor && true_place.y - mover_offsets[MOVER_FLOOR] < reach) {
-			_add_contact(i, -1, MOVER_FLOOR, up, -difference.y, options.plate_friction, old);
+			if (options.floor_profile.is_empty()) {
+				_add_contact(i, -1, MOVER_FLOOR, up, -difference.y, options.plate_friction, old);
+			} else {
+				add_profile_contact(MOVER_FLOOR);
+			}
 		}
 		if (near_lid && -true_place.y - mover_offsets[MOVER_LID] < reach) {
-			_add_contact(i, -2, MOVER_LID, up * -1.0, difference.y, options.plate_friction, old);
+			if (options.lid_profile.is_empty()) {
+				_add_contact(i, -2, MOVER_LID, up * -1.0, difference.y, options.plate_friction, old);
+			} else {
+				add_profile_contact(MOVER_LID);
+			}
 		}
 		if (near_surface) {
 			near_probes.push_back(i);
@@ -1660,6 +1694,7 @@ void GranuleSettler::_apply_contacts() {
 	Contact *all_contacts = contacts.ptr();
 	const uint32_t contact_count = contacts.size();
 	const int32_t own_count = probe_points.size();
+	const bool has_profile[MOVER_MAX] = { false, !options.floor_profile.is_empty(), !options.lid_profile.is_empty() };
 	for (uint32_t i = 0; i < contact_count; i++) {
 		Contact &contact = all_contacts[i];
 		const int32_t edge = contact.probe - own_count;
@@ -1680,7 +1715,20 @@ void GranuleSettler::_apply_contacts() {
 				v[k] += weight * speed_values[k][granule];
 			}
 		}
-		float depth = contact.distance + mover_offsets[contact.mover] - (n[0] * place[0] + n[1] * place[1] + n[2] * place[2]);
+		float depth;
+		float mover_speed = mover_speeds[contact.mover];
+		if (has_profile[contact.mover]) {
+			// A point can slide over a flank between two searches. Further out than
+			// what is held it does not press, so there the distance does not matter.
+			Vec3d normal;
+			depth = -_get_plate_distance(contact.mover, Vec3d{ place[0] + contact.shift[0], place[1] + contact.shift[1], place[2] + contact.shift[2] }, contact.held + spacing * PROFILE_REACH, normal);
+			contact.normal[0] = normal.x;
+			contact.normal[1] = normal.y;
+			contact.normal[2] = normal.z;
+			mover_speed *= Math::abs(contact.normal[1]);
+		} else {
+			depth = contact.distance + mover_offsets[contact.mover] - (n[0] * place[0] + n[1] * place[1] + n[2] * place[2]);
+		}
 		if (contact.is_edge) {
 			const float *other = contact.edge_normal;
 			const float other_depth = contact.edge_distance - (other[0] * place[0] + other[1] * place[1] + other[2] * place[2]);
@@ -1696,7 +1744,7 @@ void GranuleSettler::_apply_contacts() {
 		}
 		const float along = n[0] * v[0] + n[1] * v[1] + n[2] * v[2];
 		const float c = damping * share;
-		const float press = contact_stiffness * share * (depth + contact.held) - c * (along - mover_speeds[contact.mover]);
+		const float press = contact_stiffness * share * (depth + contact.held) - c * (along - mover_speed);
 		if (!(press > 0.0f)) {
 			contact.stuck = false;
 			continue;
@@ -1858,6 +1906,66 @@ void GranuleSettler::_hold_between_plates() {
 	}
 }
 
+// The same for plates with a profile, or one of them. A granule goes the shortest
+// way out, and the gap is as wide as it is where the granule is. Returns the square
+// of the largest speed that is left.
+float GranuleSettler::_hold_between_profiles() {
+	const float cell_margin = PLATE_MARGIN * cell[1];
+	const bool exists[MOVER_MAX] = { false, !options.floor.is_empty(), !options.lid.is_empty() };
+	const bool has_gap = exists[MOVER_FLOOR] && exists[MOVER_LID];
+	const double tip_gap = -mover_offsets[MOVER_LID] - mover_offsets[MOVER_FLOOR];
+	// In front of the tips of both there is nothing to hold.
+	const float lowest = exists[MOVER_FLOOR] ? mover_offsets[MOVER_FLOOR] + cell_margin : -INFINITY;
+	const float highest = exists[MOVER_LID] ? -mover_offsets[MOVER_LID] - cell_margin : INFINITY;
+	for (int32_t i = 0; i < count; i++) {
+		const float height = _at(positions[1], i);
+		if (height >= lowest && height <= highest) {
+			continue;
+		}
+		Vec3d place = { _at(positions[0], i), height, _at(positions[2], i) };
+		double margin = cell_margin;
+		if (has_gap && tip_gap * PLATE_GAP_MARGIN < margin) {
+			const double x = place.x + origin.x;
+			const double z = place.z + origin.z;
+			const double gap = tip_gap - options.floor_profile.get_height(x, z) - options.lid_profile.get_height(x, z);
+			if (!(gap > 0.0)) {
+				continue;
+			}
+			margin = MIN(margin, PLATE_GAP_MARGIN * gap);
+		}
+		for (int m = MOVER_FLOOR; m < MOVER_MAX; m++) {
+			if (!exists[m]) {
+				continue;
+			}
+			Vec3d normal;
+			const double distance = _get_plate_distance(m, place, margin, normal);
+			if (!(distance < margin)) {
+				continue;
+			}
+			place = place + normal * (margin - distance);
+			const Vec3d speed = { _at(velocities[0], i), _at(velocities[1], i), _at(velocities[2], i) };
+			// Of the plate as well as of the granule, along the way out.
+			const double push = mover_speeds[m] * Math::abs(normal.y) - normal.dot(speed);
+			_at(positions[0], i) = place.x;
+			_at(positions[1], i) = place.y;
+			_at(positions[2], i) = place.z;
+			if (push > 0.0) {
+				_at(velocities[0], i) = speed.x + normal.x * push;
+				_at(velocities[1], i) = speed.y + normal.y * push;
+				_at(velocities[2], i) = speed.z + normal.z * push;
+			}
+		}
+	}
+	float fastest = 0.0f;
+	for (int32_t i = 0; i < count; i++) {
+		const float x = _at(velocities[0], i);
+		const float y = _at(velocities[1], i);
+		const float z = _at(velocities[2], i);
+		fastest = MAX(fastest, x * x + y * y + z * z);
+	}
+	return fastest;
+}
+
 void GranuleSettler::get_plate_heights(double &r_floor, double &r_lid) const {
 	r_floor = options.floor.is_empty() ? -Math::INF : origin.y + mover_offsets[MOVER_FLOOR];
 	r_lid = options.lid.is_empty() ? Math::INF : origin.y - mover_offsets[MOVER_LID];
@@ -1902,6 +2010,9 @@ GranuleSettler::Status GranuleSettler::_try_settle(GranuleState &r_state, double
 		return STATUS_CANCELLED;
 	}
 
+	const bool has_profiles = !options.floor_profile.is_empty() || !options.lid_profile.is_empty();
+	options.floor_profile.prepare(spacing * PROFILE_RANGE);
+	options.lid_profile.prepare(spacing * PROFILE_RANGE);
 	double busy_time = MIN_SETTLE_TIME;
 	for (const PlateMotion *motion : { &options.floor, &options.lid }) {
 		if (!motion->is_empty()) {
@@ -1944,11 +2055,18 @@ GranuleSettler::Status GranuleSettler::_try_settle(GranuleState &r_state, double
 		}
 		_apply_contacts();
 		bool failed;
-		const float squared = _move(failed);
+		float squared = _move(failed);
 		if (failed) {
 			return STATUS_FAILED;
 		}
-		_hold_between_plates();
+		if (has_profiles) {
+			// A granule that is pressed against a bar is thrown at it anew in each
+			// step. How fast it is only counts once it has been held back, or none of
+			// this would ever be at rest.
+			squared = _hold_between_profiles();
+		} else {
+			_hold_between_plates();
+		}
 		speed = Math::sqrt(squared);
 		steps++;
 		if (progress && steps % 16 == 0) {
@@ -2104,7 +2222,18 @@ bool GranuleHeater::exchange(double p_seconds) {
 			double coefficient = medium_coefficient;
 			double temperature = medium_temperature;
 			for (const Plate &plate : plates) {
-				if (plate.exists && Math::abs(place.y - plate.height) <= touch) {
+				bool is_touching = plate.exists;
+				if (is_touching && plate.profile.is_empty()) {
+					is_touching = Math::abs(place.y - plate.height) <= touch;
+				} else if (is_touching) {
+					// A triangle that goes around a tip cuts through it, so a place can
+					// be behind the profile by more than the surface is.
+					const double facing = &plate == &plates[0] ? 1.0 : -1.0;
+					Vec3d out;
+					const double distance = plate.profile.get_distance({ place.x, (place.y - plate.height) * facing, place.z }, touch * 1.001, out);
+					is_touching = distance <= touch && distance >= -own.spacing;
+				}
+				if (is_touching) {
 					coefficient = plate.coefficient;
 					temperature = plate.temperature;
 				}

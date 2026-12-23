@@ -100,6 +100,12 @@ public:
 		sound = sound && Math::is_finite(value);
 		return value;
 	}
+	// Which may be infinite.
+	double get_limit() {
+		const double value = decode_double(_take(8));
+		sound = sound && !Math::is_nan(value);
+		return value;
+	}
 	double get_double() {
 		const double value = decode_double(_take(8));
 		sound = sound && Math::is_finite(value);

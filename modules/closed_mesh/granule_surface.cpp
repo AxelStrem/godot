@@ -224,51 +224,49 @@ void SurfaceGrid::cover(const Vec3d &p_low, const Vec3d &p_high) {
 	}
 }
 
-// The nearest point of a triangle, after Ericson's Real-Time Collision
-// Detection. The region is 0 for the inside, 1 to 3 for a corner and 4 to 6 for
-// the edge that begins at it.
-Vec3d SurfaceGrid::_find_nearest(const Triangle &p_triangle, const Vec3d &p_point, int &r_region) {
-	const Vec3d ab = p_triangle.b - p_triangle.a;
-	const Vec3d ac = p_triangle.c - p_triangle.a;
-	const Vec3d ap = p_point - p_triangle.a;
+// After Ericson's Real-Time Collision Detection.
+Vec3d ClosedMeshInternal::find_nearest_on_triangle(const Vec3d &p_a, const Vec3d &p_b, const Vec3d &p_c, const Vec3d &p_point, int &r_region) {
+	const Vec3d ab = p_b - p_a;
+	const Vec3d ac = p_c - p_a;
+	const Vec3d ap = p_point - p_a;
 	const double d1 = ab.dot(ap);
 	const double d2 = ac.dot(ap);
 	if (d1 <= 0.0 && d2 <= 0.0) {
 		r_region = 1;
-		return p_triangle.a;
+		return p_a;
 	}
-	const Vec3d bp = p_point - p_triangle.b;
+	const Vec3d bp = p_point - p_b;
 	const double d3 = ab.dot(bp);
 	const double d4 = ac.dot(bp);
 	if (d3 >= 0.0 && d4 <= d3) {
 		r_region = 2;
-		return p_triangle.b;
+		return p_b;
 	}
 	const double vc = d1 * d4 - d3 * d2;
 	if (vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0) {
 		r_region = 4;
-		return p_triangle.a + ab * (d1 / (d1 - d3));
+		return p_a + ab * (d1 / (d1 - d3));
 	}
-	const Vec3d cp = p_point - p_triangle.c;
+	const Vec3d cp = p_point - p_c;
 	const double d5 = ab.dot(cp);
 	const double d6 = ac.dot(cp);
 	if (d6 >= 0.0 && d5 <= d6) {
 		r_region = 3;
-		return p_triangle.c;
+		return p_c;
 	}
 	const double vb = d5 * d2 - d1 * d6;
 	if (vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0) {
 		r_region = 6;
-		return p_triangle.a + ac * (d2 / (d2 - d6));
+		return p_a + ac * (d2 / (d2 - d6));
 	}
 	const double va = d3 * d6 - d5 * d4;
 	if (va <= 0.0 && d4 - d3 >= 0.0 && d5 - d6 >= 0.0) {
 		r_region = 5;
-		return p_triangle.b + (p_triangle.c - p_triangle.b) * ((d4 - d3) / ((d4 - d3) + (d5 - d6)));
+		return p_b + (p_c - p_b) * ((d4 - d3) / ((d4 - d3) + (d5 - d6)));
 	}
 	r_region = 0;
 	const double scale = 1.0 / (va + vb + vc);
-	return p_triangle.a + ab * (vb * scale) + ac * (vc * scale);
+	return p_a + ab * (vb * scale) + ac * (vc * scale);
 }
 
 SurfaceGrid::Contact SurfaceGrid::_get_contact(const Hit &p_hit, const Vec3d &p_point) {
@@ -300,7 +298,7 @@ bool SurfaceGrid::_find_edge(const Hit &p_hit, const Vec3d &p_point, int32_t p_f
 		for (int32_t i = p_from; i < p_to; i++) {
 			const Triangle &triangle = triangles[ids[i]];
 			int region;
-			if (Math::abs(triangle.normal.dot(p_hit.nearest - triangle.a)) > 1e-7 || (_find_nearest(triangle, p_hit.nearest, region) - p_hit.nearest).length_squared() > 1e-14) {
+			if (Math::abs(triangle.normal.dot(p_hit.nearest - triangle.a)) > 1e-7 || (find_nearest_on_triangle(triangle.a, triangle.b, triangle.c, p_hit.nearest, region) - p_hit.nearest).length_squared() > 1e-14) {
 				continue;
 			}
 			const double value = triangle.normal.dot(side == 0 ? away : sides[0]->normal);
@@ -361,7 +359,7 @@ int SurfaceGrid::find_contacts(const Vec3d &p_point, Contact r_contacts[MAX_CONT
 				continue;
 			}
 			int region;
-			const Vec3d nearest = _find_nearest(triangle, p_point, region);
+			const Vec3d nearest = find_nearest_on_triangle(triangle.a, triangle.b, triangle.c, p_point, region);
 			const double squared = (p_point - nearest).length_squared();
 			// Inside a triangle its own normal is right, so prefer that.
 			if (squared < best.squared || (squared == best.squared && best.triangle && region == 0 && best.region != 0)) {
@@ -400,7 +398,7 @@ int SurfaceGrid::find_contacts(const Vec3d &p_point, Contact r_contacts[MAX_CONT
 					continue;
 				}
 				int region;
-				const Vec3d nearest = _find_nearest(triangle, p_point, region);
+				const Vec3d nearest = find_nearest_on_triangle(triangle.a, triangle.b, triangle.c, p_point, region);
 				const Vec3d away = p_point - nearest;
 				// Beyond the end of the corner there is nothing to touch.
 				if (region != 0 && Math::abs(away.dot(main.normal.cross(triangle.normal).normalized())) > rise) {

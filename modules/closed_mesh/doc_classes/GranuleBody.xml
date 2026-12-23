@@ -65,6 +65,7 @@
 				[param options] can have, with all coefficients in watts per square meter and kelvin:
 				- [code]medium_temperature[/code] and [code]medium_coefficient[/code]: Of the air or oil around, for all of the surface that touches nothing else. By default [code]20.0[/code] and [code]0.0[/code], which lets no heat through.
 				- [code]floor[/code] and [code]lid[/code]: The heights of plates that touch the body. By default there are none.
+				- [code]floor_profile[/code] and [code]lid_profile[/code]: The patterns on these plates, as for [method settle]. Only what touches the pattern gets the heat of the plate, and the surface in a groove that is not filled that of the medium.
 				- [code]floor_temperature[/code], [code]floor_coefficient[/code], [code]lid_temperature[/code] and [code]lid_coefficient[/code]: By default [code]20.0[/code] and [code]1000.0[/code].
 				Returns [code]false[/code] if it was cancelled or the arguments are wrong, and then nothing has changed.
 			</description>
@@ -175,6 +176,7 @@
 				[param options] can have:
 				- [code]floor[/code]: The height of a plate below the body, [code]0.0[/code] by default, or [code]null[/code] for none. A [PackedVector2Array] of times and heights, with the times in seconds going up, makes it move.
 				- [code]lid[/code]: The same for a plate above the body. By default there is none. This is how to press something: [code]{ "lid": PackedVector2Array([Vector2(0, 0.018), Vector2(0.45, 0.011)]) }[/code].
+				- [code]floor_profile[/code] and [code]lid_profile[/code]: The pattern on a plate, such as the bars of a grill, or [code]null[/code] for a flat one. It is a dictionary with [code]size[/code], a [Vector2] of how far it goes along X and Z before it repeats, [code]columns[/code], the number of heights along X, [code]heights[/code], a [PackedFloat32Array] of them row by row, and if wanted [code]offset[/code], a [Vector2] of where it begins. The heights are added to that of the plate, for the lid as well, so that a groove in the lid is above zero. Between one height and the next there is a slope.
 				- [code]plate_friction[/code]: The friction on the floor and the lid. By default it is that of the material.
 				- [code]max_time[/code]: The longest time to simulate, [code]0.6[/code] seconds by default.
 				- [code]calm_speed[/code]: The body is at rest when no granule is faster than this, [code]0.004[/code] meters per second by default.
@@ -183,6 +185,7 @@
 				A body that is out of time was still moving a little. This is usual for material that flows, and calling this again goes on from there.
 				The granules and the surface stay between the floor and the lid, whatever the friction. Where they press hard with much friction, the surface is flattened to them, and has less volume by some percent until it is let go.
 				Pressing works down to about half the height. Further than that in one go, or faster than about 0.15 meters per second, shapes get poor and it can fail.
+				A groove of a profile is only filled if it is about five times as wide as the spacing or more. Between bars 6 millimeters wide, 4 deep and 16 apart, that press 12 millimeters of soft material to 8, about 1 millimeter of groove is left after letting go with granules 2 millimeters apart, and almost none with 4. The edges of the mesh have to be shorter than the bars are wide as well.
 				[b]Note:[/b] A point much sharper than the spacing, such as the corner of a box under a soft body, can go into it by up to about a quarter of the spacing.
 			</description>
 		</method>

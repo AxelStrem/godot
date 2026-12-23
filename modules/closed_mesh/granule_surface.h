@@ -80,6 +80,10 @@ public:
 	int32_t find_nearest(const Vec3d &p_place, double p_first_distance) const;
 };
 
+// The nearest point of a triangle. The region is 0 for the inside, 1 to 3 for a
+// corner and 4 to 6 for the edge that begins at it.
+Vec3d find_nearest_on_triangle(const Vec3d &p_a, const Vec3d &p_b, const Vec3d &p_c, const Vec3d &p_point, int &r_region);
+
 // Closed surfaces that stay where they are, to find what a point near them
 // touches. A plane stands for the surface there: it goes through the nearest
 // point, and its normal points out of the solid.
@@ -158,7 +162,6 @@ private:
 	LocalVector<int32_t> ids;
 
 	int32_t _find_cell(const Vec3d &p_point) const;
-	static Vec3d _find_nearest(const Triangle &p_triangle, const Vec3d &p_point, int &r_region);
 	static Contact _get_contact(const Hit &p_hit, const Vec3d &p_point);
 	bool _find_edge(const Hit &p_hit, const Vec3d &p_point, int32_t p_from, int32_t p_to, Contact &r_contact) const;
 };
