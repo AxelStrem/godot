@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="GranuleMaterial" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		What a [GranuleBody] is made of.
+	</brief_description>
+	<description>
+		Tells a [GranuleBody] how stiff its material is, when and how fast it flows, and how it takes up heat. Stiffness, yield stress and flow time are tables over temperature and doneness, so that cheese can melt and dough can set.
+		[codeblock]
+		var dough := GranuleMaterial.new()
+		# One value for all temperatures.
+		dough.set_table(GranuleMaterial.TABLE_YIELD_STRESS, [350])
+		# A row for raw dough and one for baked, each with a value for 20 and for 60 degrees.
+		dough.set_table(GranuleMaterial.TABLE_STIFFNESS, [4000, 3000, 20000, 20000], [20, 60], [0, 1])
+		# Nothing happens below 60 degrees, and at 100 it is done in 200 seconds.
+		dough.set_table(GranuleMaterial.TABLE_DONENESS_RATE, [0, 0.005], [60, 100])
+		[/codeblock]
+		Any number of bodies can share a material. It must not be changed while one of them is being worked on by another thread.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_table_doneness_levels" qualifiers="const">
+			<return type="PackedFloat32Array" />
+			<param index="0" name="table" type="int" enum="GranuleMaterial.Table" />
+			<description>
+				Returns the levels of doneness of a table, as they were given to [method set_table].
+			</description>
+		</method>
+		<method name="get_table_temperatures" qualifiers="const">
+			<return type="PackedFloat32Array" />
+			<param index="0" name="table" type="int" enum="GranuleMaterial.Table" />
+			<description>
+				Returns the temperatures of a table, as they were given to [method set_table].
+			</description>
+		</method>
+		<method name="get_table_values" qualifiers="const">
+			<return type="PackedFloat32Array" />
+			<param index="0" name="table" type="int" enum="GranuleMaterial.Table" />
+			<description>
+				Returns the values of a table, as they were given to [method set_table].
+			</description>
+		</method>
+		<method name="get_value" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="table" type="int" enum="GranuleMaterial.Table" />
+			<param index="1" name="temperature" type="float" />
+			<param index="2" name="doneness" type="float" default="0.0" />
+			<description>
+				Returns the value of a table at a temperature and a doneness.
+			</description>
+		</method>
+		<method name="set_table">
+			<return type="void" />
+			<param index="0" name="table" type="int" enum="GranuleMaterial.Table" />
+			<param index="1" name="values" type="PackedFloat32Array" />
+			<param index="2" name="temperatures" type="PackedFloat32Array" default="PackedFloat32Array()" />
+			<param index="3" name="doneness_levels" type="PackedFloat32Array" default="PackedFloat32Array()" />
+			<description>
+				Sets one of the tables. [param values] has one value for each of [param temperatures], and when there are [param doneness_levels], such a row for each of them, one after another. Both have to go up. Without temperatures, or without levels, the values do not depend on them.
+				Values in between are interpolated linearly, and beyond the ends the last ones hold.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="density" type="float" setter="set_density" getter="get_density" default="1000.0">
+			The mass of a cubic meter in kilograms. It is used when a body is created.
+		</member>
+		<member name="friction" type="float" setter="set_friction" getter="get_friction" default="0.6">
+			How well the material holds on to what it lies on. Where two bodies touch, it is the geometric mean of both.
+		</member>
+		<member name="heat_diffusivity" type="float" setter="set_heat_diffusivity" getter="get_heat_diffusivity" default="1.4e-07">
+			How fast heat spreads in the material, in square meters per second. The default is that of most moist food.
+		</member>
+		<member name="max_stiffness" type="float" setter="set_max_stiffness" getter="get_max_stiffness" default="30000.0">
+			The highest stiffness to simulate with, in pascals. Anything stiffer is taken to have this one. The steps in time have to be shorter the stiffer the stiffest part of a body is, so that 4 times this value can take twice as long.
+			At the default, a patty 12 millimeters thick that sticks out by 15 millimeters sags by half a millimeter.
+		</member>
+		<member name="specific_heat" type="float" setter="set_specific_heat" getter="get_specific_heat" default="3500.0">
+			How much heat a kilogram takes up for each degree, in joules.
+		</member>
+	</members>
+	<constants>
+		<constant name="TABLE_STIFFNESS" value="0" enum="Table">
+			Young's modulus in pascals, above zero. Soft melted cheese has some hundreds, dough some thousands. The default is [code]10000.0[/code].
+		</constant>
+		<constant name="TABLE_YIELD_STRESS" value="1" enum="Table">
+			The stress in pascals from which on the material flows and does not spring back. Less makes it spread further. By default it is so high that it never flows.
+		</constant>
+		<constant name="TABLE_FLOW_TIME" value="2" enum="Table">
+			How long the material takes to give way when it flows, in seconds. The default is [code]0.02[/code].
+		</constant>
+		<constant name="TABLE_DONENESS_RATE" value="3" enum="Table">
+			How much the doneness grows in a second at a temperature. It does not depend on the doneness. The default is [code]0.0[/code].
+		</constant>
+		<constant name="TABLE_MAX" value="4" enum="Table">
+			Represents the size of the [enum Table] enum.
+		</constant>
+	</constants>
+</class>

@@ -12,6 +12,8 @@ def get_doc_classes():
     return [
         "ClosedMesh",
         "ClosedMeshField",
+        "GranuleBody",
+        "GranuleMaterial",
     ]
 
 
