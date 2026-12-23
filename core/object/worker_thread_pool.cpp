@@ -156,6 +156,7 @@ void WorkerThreadPool::_process_task(Task *p_task) {
 		// Let awaiters know.
 		for (uint32_t i = 0; i < threads.size(); i++) {
 			if (threads[i].awaited_task == p_task) {
+				_unmark_idle(threads[i]);
 				threads[i].cond_var.notify_one();
 				threads[i].signaled = true;
 			}
@@ -212,6 +213,7 @@ void WorkerThreadPool::_thread_function(void *p_user) {
 				// Got a task to process! Remove it from the queue, then break into the task handling section.
 				task_to_process = thread_data->pool->task_queue.first()->self();
 				thread_data->pool->task_queue.remove(thread_data->pool->task_queue.first());
+				thread_data->pool->_unmark_idle(*thread_data);
 				break;
 			}
 		}
@@ -515,6 +517,8 @@ void WorkerThreadPool::_wait_collaboratively(ThreadData *p_caller_pool_thread, T
 			}
 
 			if (wait_is_over) {
+				_unmark_idle(*p_caller_pool_thread);
+
 				if (was_signaled) {
 					// This thread was awaken for some additional reason, but it's about to exit.
 					// Let's find out what may be pending and forward the requests.
@@ -543,6 +547,7 @@ void WorkerThreadPool::_wait_collaboratively(ThreadData *p_caller_pool_thread, T
 					_notify_threads(p_caller_pool_thread, 1, 0);
 				} else {
 					task_queue.remove(task_queue.first());
+					_unmark_idle(*p_caller_pool_thread);
 				}
 			}
 
@@ -557,6 +562,7 @@ void WorkerThreadPool::_wait_collaboratively(ThreadData *p_caller_pool_thread, T
 				p_caller_pool_thread->cond_var.wait(lock);
 
 				p_caller_pool_thread->awaited_task = nullptr;
+				_unmark_idle(*p_caller_pool_thread);
 			}
 		}
 
@@ -581,6 +587,15 @@ void WorkerThreadPool::_switch_runlevel(Runlevel p_runlevel) {
 	control_cond_var.notify_all();
 }
 
+// To be called, with the task mutex locked, whenever a thread is about to run or resume a task.
+// Otherwise, languages could be exited while that task is still running and may add others.
+void WorkerThreadPool::_unmark_idle(ThreadData &p_thread_data) {
+	if (runlevel == RUNLEVEL_PRE_EXIT_LANGUAGES && p_thread_data.pre_exited_languages) {
+		p_thread_data.pre_exited_languages = false;
+		runlevel_data.pre_exit_languages.num_idle_threads--;
+	}
+}
+
 // Returns whether threads have to exit. This may perform the check about handling needed.
 bool WorkerThreadPool::_handle_runlevel(ThreadData *p_thread_data, MutexLock<BinaryMutex> &p_lock) {
 	bool exit = false;
@@ -593,6 +608,15 @@ bool WorkerThreadPool::_handle_runlevel(ThreadData *p_thread_data, MutexLock<Bin
 					p_thread_data->pre_exited_languages = true;
 					runlevel_data.pre_exit_languages.num_idle_threads++;
 					control_cond_var.notify_all();
+
+					// Threads that found the queues non-empty went back to sleep without being
+					// counted. Now that the queues are empty, let them check again.
+					for (ThreadData &th : threads) {
+						if (!th.pre_exited_languages) {
+							th.cond_var.notify_one();
+							th.signaled = true;
+						}
+					}
 				}
 			}
 		} break;
@@ -647,6 +671,7 @@ void WorkerThreadPool::notify_yield_over(TaskID p_task_id) {
 	}
 
 	ThreadData &td = threads[task->pool_thread_index];
+	_unmark_idle(td);
 	td.yield_is_over = true;
 	td.signaled = true;
 	td.cond_var.notify_one();
