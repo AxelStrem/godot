@@ -5334,6 +5334,9 @@ void Main::cleanup(bool p_force) {
 
 	WorkerThreadPool::get_singleton()->exit_languages_threads();
 
+	// Tasks that ended during the wait above may have deferred calls to scripts. Run them while the languages still exist.
+	message_queue->flush();
+
 	ScriptServer::finish_languages();
 
 	if (rendering_server) {
