@@ -697,6 +697,7 @@ File extracted from upstream source:
 Patches:
 
 - `0001-missing-include.patch` ([GH-120018](https://github.com/godotengine/godot/pull/120018))
+- `0002-keep-opposite-face-normals.patch` (likely the same bug as [manifold#2017](https://github.com/elalish/manifold/issues/2017))
 
 
 ## mbedtls
