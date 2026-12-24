@@ -32,6 +32,7 @@
 
 #include "granule_simd.h"
 #include "granule_surface.h"
+#include "plate_profile.h"
 
 #include "core/math/vector2.h"
 #include "core/templates/safe_refcount.h"
@@ -197,6 +198,8 @@ public:
 	struct Options {
 		PlateMotion floor;
 		PlateMotion lid;
+		PlateProfile floor_profile;
+		PlateProfile lid_profile;
 		float plate_friction = 0.0f;
 		double max_time = 0.6;
 		double calm_speed = 0.004;
@@ -263,6 +266,9 @@ private:
 		bool is_edge;
 		float edge_normal[3];
 		float edge_distance;
+		// For a plate with a profile, from where the one granule has the point to
+		// where it really is. The normal and the distance are asked for every time.
+		float shift[3];
 		float friction;
 		// How much deeper than it is the point presses, from what has built up.
 		float held;
@@ -401,7 +407,10 @@ private:
 	Contact &_add_contact(int32_t p_probe, int32_t p_surface, int32_t p_mover, const Vec3d &p_normal, double p_distance, float p_friction, uint32_t p_old);
 	void _apply_contacts();
 	float _move(bool &r_failed);
+	const PlateProfile &_get_profile(int p_mover) const { return p_mover == MOVER_FLOOR ? options.floor_profile : options.lid_profile; }
+	double _get_plate_distance(int p_mover, const Vec3d &p_place, double p_reach, Vec3d &r_normal) const;
 	void _hold_between_plates();
+	float _hold_between_profiles();
 	void _finish(GranuleState &r_state) const;
 };
 
@@ -425,6 +434,7 @@ public:
 	struct Plate {
 		bool exists = false;
 		double height = 0.0;
+		PlateProfile profile;
 		double temperature = 0.0;
 		// Heat passed in W/(m² K).
 		double coefficient = 0.0;

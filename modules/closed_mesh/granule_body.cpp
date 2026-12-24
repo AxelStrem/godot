@@ -38,7 +38,8 @@ using namespace ClosedMeshInternal;
 // The first bytes of a body written by `to_bytes`, "GRNB", and the version of
 // what follows. The last four are a hash of all before them.
 static constexpr uint32_t BYTES_MAGIC = 0x424e5247;
-static constexpr uint32_t BYTES_VERSION = 2; // The first had no plates.
+// The first had no plates, and the third is only written for those with a profile.
+static constexpr uint32_t BYTES_VERSION = 3;
 
 static Vec3d _to_vec3d(const Vector3 &p_v) {
 	return { p_v.x, p_v.y, p_v.z };
@@ -53,6 +54,26 @@ void GranuleBody::_pose() {
 	LocalVector<GranuleSkin::Motion> motions;
 	GranuleSkin::get_motions(state, lattice, motions);
 	skin.pose(motions, surface_points.ptr(), mesh->vertices.ptrw());
+	if (_has_profiles()) {
+		const Vec3d side_z = plate_side.cross(plate_normal);
+		Vec3d *vertices_w = mesh->vertices.ptrw();
+		for (int64_t index = 0; index < mesh->vertices.size(); index++) {
+			Vec3d &v = vertices_w[index];
+			for (int i = 0; i < 2; i++) {
+				if (i == 0 ? plate_floor == -Math::INF : plate_lid == Math::INF) {
+					continue;
+				}
+				const double height = plate_normal.dot(v);
+				const Vec3d seen = { plate_side.dot(v) - plate_shifts[0], i == 0 ? height - plate_floor : plate_lid - height, side_z.dot(v) - plate_shifts[1] };
+				Vec3d out;
+				const double distance = plate_profiles[i].get_distance(seen, 0.0, out);
+				if (distance < 0.0) {
+					v = v + (plate_side * out.x + plate_normal * (i == 0 ? out.y : -out.y) + side_z * out.z) * -distance;
+				}
+			}
+		}
+		return;
+	}
 	if (plate_floor == -Math::INF && plate_lid == Math::INF) {
 		return;
 	}
@@ -62,12 +83,21 @@ void GranuleBody::_pose() {
 	}
 }
 
-void GranuleBody::_set_plates(double p_floor, double p_lid) {
+void GranuleBody::_set_plates(double p_floor, double p_lid, const PlateProfile &p_floor_profile, const PlateProfile &p_lid_profile) {
 	// Plates that have met leave nothing to be flattened to.
 	const bool is_open = p_floor < p_lid;
 	plate_normal = { 0.0, 1.0, 0.0 };
 	plate_floor = is_open ? p_floor : -Math::INF;
 	plate_lid = is_open ? p_lid : Math::INF;
+	plate_profiles[0] = is_open ? p_floor_profile : PlateProfile();
+	plate_profiles[1] = is_open ? p_lid_profile : PlateProfile();
+	// Or a body that is read back would have a surface that is not quite the same.
+	for (PlateProfile &profile : plate_profiles) {
+		profile.clear_prepared();
+	}
+	plate_side = { 1.0, 0.0, 0.0 };
+	plate_shifts[0] = 0.0;
+	plate_shifts[1] = 0.0;
 }
 
 // Ties the mesh as it is to the granules as they are.
@@ -114,11 +144,24 @@ PackedByteArray GranuleBody::to_bytes() const {
 	ERR_FAIL_COND_V_MSG(!_is_ready(), PackedByteArray(), "This GranuleBody is empty. Make one with GranuleBody.create().");
 	ByteWriter writer;
 	writer.add_uint32(BYTES_MAGIC);
-	writer.add_uint32(BYTES_VERSION);
+	writer.add_uint32(_has_profiles() ? BYTES_VERSION : 2);
 	material->write(writer);
 	writer.add_double(cut_refine_length);
 	for (double value : { plate_normal.x, plate_normal.y, plate_normal.z, plate_floor, plate_lid }) {
 		writer.add_double(value);
+	}
+	if (_has_profiles()) {
+		for (double value : { plate_side.x, plate_side.y, plate_side.z, plate_shifts[0], plate_shifts[1] }) {
+			writer.add_double(value);
+		}
+		for (const PlateProfile &profile : plate_profiles) {
+			for (int i = 0; i < 2; i++) {
+				writer.add_double(profile.size[i]);
+				writer.add_double(profile.offset[i]);
+			}
+			writer.add_uint32(profile.counts[0]);
+			writer.add_floats(profile.heights);
+		}
 	}
 	for (int i = 0; i < 3; i++) {
 		writer.add_uint32(state.dims[i]);
@@ -178,10 +221,30 @@ Ref<GranuleBody> GranuleBody::from_bytes(const PackedByteArray &p_bytes) {
 	bool valid = read_material->read(reader);
 	body->cut_refine_length = reader.get_double();
 	if (version >= 2) {
-		for (double *value : { &body->plate_normal.x, &body->plate_normal.y, &body->plate_normal.z, &body->plate_floor, &body->plate_lid }) {
+		for (double *value : { &body->plate_normal.x, &body->plate_normal.y, &body->plate_normal.z }) {
 			*value = reader.get_double();
 		}
+		body->plate_floor = reader.get_limit();
+		body->plate_lid = reader.get_limit();
 		valid = valid && Math::abs(body->plate_normal.length_squared() - 1.0) < 1e-6 && body->plate_floor < body->plate_lid;
+	}
+	if (version >= 3) {
+		for (double *value : { &body->plate_side.x, &body->plate_side.y, &body->plate_side.z, &body->plate_shifts[0], &body->plate_shifts[1] }) {
+			*value = reader.get_double();
+		}
+		valid = valid && Math::abs(body->plate_side.length_squared() - 1.0) < 1e-6 && Math::abs(body->plate_side.dot(body->plate_normal)) < 1e-6;
+		for (PlateProfile &profile : body->plate_profiles) {
+			for (int i = 0; i < 2; i++) {
+				profile.size[i] = reader.get_double();
+				profile.offset[i] = reader.get_double();
+			}
+			profile.counts[0] = reader.get_uint32();
+			profile.heights = reader.get_floats();
+			if (!profile.is_empty()) {
+				valid = valid && profile.size[0] > 0.0 && profile.size[1] > 0.0 && profile.counts[0] > 0 && profile.heights.size() % profile.counts[0] == 0;
+				profile.counts[1] = valid ? profile.heights.size() / profile.counts[0] : 0;
+			}
+		}
 	}
 	GranuleState &state = body->state;
 	double cells = 1.0;
@@ -251,6 +314,11 @@ Ref<GranuleBody> GranuleBody::copy() const {
 	body->plate_normal = plate_normal;
 	body->plate_floor = plate_floor;
 	body->plate_lid = plate_lid;
+	body->plate_profiles[0] = plate_profiles[0];
+	body->plate_profiles[1] = plate_profiles[1];
+	body->plate_side = plate_side;
+	body->plate_shifts[0] = plate_shifts[0];
+	body->plate_shifts[1] = plate_shifts[1];
 	return body;
 }
 
@@ -297,6 +365,54 @@ bool GranuleBody::_read_motion(const Variant &p_value, LocalVector<Vec2d> &r_mot
 	return true;
 }
 
+String GranuleBody::_read_profile(const Variant &p_value, PlateProfile &r_profile) {
+	r_profile = PlateProfile();
+	if (p_value.get_type() == Variant::NIL) {
+		return String();
+	}
+	if (p_value.get_type() != Variant::DICTIONARY) {
+		return "has to be a dictionary";
+	}
+	const Dictionary fields = p_value;
+	Vector2 size;
+	Vector2 offset;
+	int64_t columns = 0;
+	for (const KeyValue<Variant, Variant> &field : fields) {
+		const String name = field.key;
+		const Variant::Type type = field.value.get_type();
+		if (name == "size" && type == Variant::VECTOR2) {
+			size = field.value;
+		} else if (name == "offset" && type == Variant::VECTOR2) {
+			offset = field.value;
+		} else if (name == "columns" && field.value.is_num()) {
+			columns = field.value;
+		} else if (name == "heights" && (type == Variant::PACKED_FLOAT32_ARRAY || type == Variant::ARRAY)) {
+			const PackedFloat32Array heights = field.value;
+			r_profile.heights = heights;
+		} else {
+			return vformat("cannot have the field \"%s\", or not with this type", name);
+		}
+	}
+	if (!size.is_finite() || !(size.x > 0.0) || !(size.y > 0.0) || !offset.is_finite()) {
+		return "needs a size above zero";
+	}
+	if (columns <= 0 || r_profile.heights.is_empty() || r_profile.heights.size() > INT32_MAX || r_profile.heights.size() % columns != 0) {
+		return "needs heights, in full rows of as many as it has columns";
+	}
+	for (float height : r_profile.heights) {
+		if (!Math::is_finite(height)) {
+			return "needs heights that are finite";
+		}
+	}
+	r_profile.size[0] = size.x;
+	r_profile.size[1] = size.y;
+	r_profile.offset[0] = offset.x;
+	r_profile.offset[1] = offset.y;
+	r_profile.counts[0] = columns;
+	r_profile.counts[1] = r_profile.heights.size() / columns;
+	return String();
+}
+
 Dictionary GranuleBody::settle(const Array &p_others, const Dictionary &p_options) {
 	Dictionary result;
 	result["status"] = SETTLE_FAILED;
@@ -315,6 +431,11 @@ Dictionary GranuleBody::settle(const Array &p_others, const Dictionary &p_option
 			ERR_FAIL_COND_V_MSG(!_read_motion(value, name == "floor" ? options.floor : options.lid), result, vformat("The %s has to be a height, or a PackedVector2Array of times and heights with the times going up.", name));
 			continue;
 		}
+		if (name == "floor_profile" || name == "lid_profile") {
+			const String wrong = _read_profile(value, name == "floor_profile" ? options.floor_profile : options.lid_profile);
+			ERR_FAIL_COND_V_MSG(!wrong.is_empty(), result, vformat("The option \"%s\" %s.", name, wrong));
+			continue;
+		}
 		ERR_FAIL_COND_V_MSG(!value.is_num() || !Math::is_finite(double(value)) || double(value) < 0.0, result, vformat("The option \"%s\" has to be a number that is not below zero.", name));
 		if (name == "plate_friction") {
 			options.plate_friction = double(value);
@@ -326,6 +447,23 @@ Dictionary GranuleBody::settle(const Array &p_others, const Dictionary &p_option
 			options.gravity = value;
 		} else {
 			ERR_FAIL_V_MSG(result, vformat("There is no option \"%s\" for GranuleBody.settle().", name));
+		}
+	}
+
+	if (!options.floor_profile.is_empty()) {
+		ERR_FAIL_COND_V_MSG(options.floor.is_empty(), result, "There is a profile for the floor, but no floor.");
+		const double tips = options.floor_profile.normalize();
+		for (Vec2d &place : options.floor) {
+			place.y += tips;
+		}
+	}
+	if (!options.lid_profile.is_empty()) {
+		ERR_FAIL_COND_V_MSG(options.lid.is_empty(), result, "There is a profile for the lid, but no lid.");
+		// As the lid sees it, which faces down.
+		options.lid_profile.flip();
+		const double tips = options.lid_profile.normalize();
+		for (Vec2d &place : options.lid) {
+			place.y -= tips;
 		}
 	}
 
@@ -376,7 +514,7 @@ Dictionary GranuleBody::settle(const Array &p_others, const Dictionary &p_option
 		double floor_height;
 		double lid_height;
 		settler.get_plate_heights(floor_height, lid_height);
-		_set_plates(floor_height, lid_height);
+		_set_plates(floor_height, lid_height, options.floor_profile, options.lid_profile);
 		_pose();
 	}
 	result["status"] = SettleStatus(status);
@@ -395,6 +533,11 @@ bool GranuleBody::exchange_heat(double p_seconds, const Array &p_others, const D
 	const char *names[3] = { "medium", "floor", "lid" };
 	for (const KeyValue<Variant, Variant> &option : p_options) {
 		const String name = option.key;
+		if (name == "floor_profile" || name == "lid_profile") {
+			const String wrong = _read_profile(option.value, heater.plates[name == "floor_profile" ? 0 : 1].profile);
+			ERR_FAIL_COND_V_MSG(!wrong.is_empty(), false, vformat("The option \"%s\" %s.", name, wrong));
+			continue;
+		}
 		ERR_FAIL_COND_V_MSG(!option.value.is_num() || !Math::is_finite(double(option.value)), false, vformat("The option \"%s\" has to be a number.", name));
 		const double value = option.value;
 		bool known = false;
@@ -419,6 +562,17 @@ bool GranuleBody::exchange_heat(double p_seconds, const Array &p_others, const D
 	for (int i = 0; i < 2; i++) {
 		heater.plates[i].temperature = temperatures[i + 1];
 		heater.plates[i].coefficient = coefficients[i + 1];
+		PlateProfile &profile = heater.plates[i].profile;
+		if (profile.is_empty()) {
+			continue;
+		}
+		ERR_FAIL_COND_V_MSG(!heater.plates[i].exists, false, vformat("There is a profile for the %s, but no %s.", names[i + 1], names[i + 1]));
+		if (i == 1) {
+			// As the lid sees it, which faces down.
+			profile.flip();
+		}
+		const double tips = profile.normalize();
+		heater.plates[i].height += i == 0 ? tips : -tips;
 	}
 
 	LocalVector<GranuleBody *> bodies;
@@ -578,6 +732,10 @@ void GranuleBody::transform(const Transform3D &p_transform) {
 	plate_normal = (turn * plate_normal).normalized();
 	plate_floor += plate_normal.dot(origin);
 	plate_lid += plate_normal.dot(origin);
+	plate_side = turn * plate_side;
+	plate_side = (plate_side - plate_normal * plate_normal.dot(plate_side)).normalized();
+	plate_shifts[0] += plate_side.dot(origin);
+	plate_shifts[1] += plate_side.cross(plate_normal).dot(origin);
 	_pose();
 }
 
