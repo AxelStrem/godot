@@ -2361,10 +2361,13 @@ void GDScriptAnalyzer::resolve_for(GDScriptParser::ForNode *p_for) {
 					p_for->use_conversion_assign = true;
 				}
 				if (p_for->list) {
+					// Nested types (like `Array[Array[int]]`) are not currently supported, so the literal is only typed as `Array[Array]`.
+					GDScriptParser::DataType element_type = specified_type;
+					element_type.container_element_types.clear();
 					if (p_for->list->type == GDScriptParser::Node::ARRAY) {
-						update_array_literal_element_type(static_cast<GDScriptParser::ArrayNode *>(p_for->list), specified_type);
+						update_array_literal_element_type(static_cast<GDScriptParser::ArrayNode *>(p_for->list), element_type);
 					} else if (p_for->list->type == GDScriptParser::Node::DICTIONARY) {
-						update_dictionary_literal_element_type(static_cast<GDScriptParser::DictionaryNode *>(p_for->list), specified_type, GDScriptParser::DataType::get_variant_type());
+						update_dictionary_literal_element_type(static_cast<GDScriptParser::DictionaryNode *>(p_for->list), element_type, GDScriptParser::DataType::get_variant_type());
 					}
 				}
 			}
