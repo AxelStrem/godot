@@ -51,6 +51,8 @@ struct PlateProfile {
 
 	bool is_empty() const { return heights.is_empty(); }
 
+	// Turns the heights upside down.
+	void flip();
 	// Moves the tips to zero, and returns by how much they stood out. For one that
 	// turns out to be flat this leaves an empty one.
 	float normalize();

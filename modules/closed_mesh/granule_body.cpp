@@ -54,12 +54,11 @@ void GranuleBody::_pose() {
 	LocalVector<GranuleSkin::Motion> motions;
 	GranuleSkin::get_motions(state, lattice, motions);
 	skin.pose(motions, surface_points.ptr(), mesh->vertices.ptrw());
-	if (plate_floor == -Math::INF && plate_lid == Math::INF) {
-		return;
-	}
 	if (_has_profiles()) {
 		const Vec3d side_z = plate_side.cross(plate_normal);
-		for (Vec3d &v : mesh->vertices) {
+		Vec3d *vertices_w = mesh->vertices.ptrw();
+		for (int64_t index = 0; index < mesh->vertices.size(); index++) {
+			Vec3d &v = vertices_w[index];
 			for (int i = 0; i < 2; i++) {
 				if (i == 0 ? plate_floor == -Math::INF : plate_lid == Math::INF) {
 					continue;
@@ -73,6 +72,9 @@ void GranuleBody::_pose() {
 				}
 			}
 		}
+		return;
+	}
+	if (plate_floor == -Math::INF && plate_lid == Math::INF) {
 		return;
 	}
 	for (Vec3d &v : mesh->vertices) {
@@ -458,9 +460,7 @@ Dictionary GranuleBody::settle(const Array &p_others, const Dictionary &p_option
 	if (!options.lid_profile.is_empty()) {
 		ERR_FAIL_COND_V_MSG(options.lid.is_empty(), result, "There is a profile for the lid, but no lid.");
 		// As the lid sees it, which faces down.
-		for (float &height : options.lid_profile.heights) {
-			height = -height;
-		}
+		options.lid_profile.flip();
 		const double tips = options.lid_profile.normalize();
 		for (Vec2d &place : options.lid) {
 			place.y -= tips;
@@ -569,9 +569,7 @@ bool GranuleBody::exchange_heat(double p_seconds, const Array &p_others, const D
 		ERR_FAIL_COND_V_MSG(!heater.plates[i].exists, false, vformat("There is a profile for the %s, but no %s.", names[i + 1], names[i + 1]));
 		if (i == 1) {
 			// As the lid sees it, which faces down.
-			for (float &height : profile.heights) {
-				height = -height;
-			}
+			profile.flip();
 		}
 		const double tips = profile.normalize();
 		heater.plates[i].height += i == 0 ? tips : -tips;

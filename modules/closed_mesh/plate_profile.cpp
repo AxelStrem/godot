@@ -34,6 +34,13 @@
 
 using namespace ClosedMeshInternal;
 
+void PlateProfile::flip() {
+	float *heights_w = heights.ptrw();
+	for (int64_t i = 0; i < heights.size(); i++) {
+		heights_w[i] = -heights_w[i];
+	}
+}
+
 float PlateProfile::normalize() {
 	float top = heights[0];
 	float bottom = heights[0];
@@ -45,8 +52,9 @@ float PlateProfile::normalize() {
 		*this = PlateProfile();
 		return top;
 	}
-	for (float &height : heights) {
-		height -= top;
+	float *heights_w = heights.ptrw();
+	for (int64_t i = 0; i < heights.size(); i++) {
+		heights_w[i] -= top;
 	}
 	return top;
 }
