@@ -309,6 +309,8 @@ private:
 		Kind kind;
 		// Whether the shapes are diagonal, as they are within a layer.
 		bool straight;
+		// Whether the bonds of any of the four all lie in a plane or on a line.
+		bool flat;
 	};
 	template <int KIND>
 	struct GroupFetch;
@@ -341,6 +343,10 @@ private:
 	Values averages;
 	Values held_pressures;
 	Values next_held_pressures;
+	// Of the plane that all bonds of a granule lie in, zero where there is none.
+	Values bond_normals[3];
+	// Zero for a granule whose bonds lie on a line, one for the others.
+	Values bulk_weights;
 	LocalVector<Float4x9> shapes;
 	// The inverse of the shapes: the squares of the bonds, added up.
 	LocalVector<Float4x9> moments;
@@ -391,9 +397,11 @@ private:
 	bool _make_probes(const GranuleState &p_state);
 	void _set_scales(float p_ratio);
 	void _move_plates(double p_time);
+	double _get_pressure_stiffness() const;
 	void _link_groups();
 	template <typename F>
 	void _for_each_group(F &&p_function) const;
+	_FORCE_INLINE_ Mat3x4 _fill_planes(const Mat3x4 &p_deformation, const Mat3x4 &p_rest, int32_t p_group) const;
 	void _update_deformations();
 	void _update_pressures(bool p_hold);
 	void _update_stresses();
