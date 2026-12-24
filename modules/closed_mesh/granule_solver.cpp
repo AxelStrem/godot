@@ -39,6 +39,12 @@ using namespace ClosedMeshInternal;
 // folded. It is fixed, as the shape a body settles to must not depend on how much
 // time there was for it.
 static constexpr double STEP_FACTOR = 0.5;
+// The steps are stable as long as their square times the stiffest mode of a body,
+// by its mass, is below four, less some for what slows it. Thick bodies are at 1.5
+// and slabs of two layers at 2.7 with the step above, but sticks of two by two
+// granules at 5. The step is made shorter for bodies that are over this.
+static constexpr double MAX_STEP_STIFFNESS = 2.75;
+static constexpr int STIFFNESS_ROUNDS = 12;
 // How hard it is to change the volume, as a multiple of the shear modulus.
 // A third more is still stable, twice as much is not.
 static constexpr float BULK_FACTOR = 12.0f;
@@ -756,6 +762,32 @@ static Matrix3f _get_lane(const Float4x9 &p_lanes, int p_lane) {
 	return matrix;
 }
 
+// Whether the bonds of a granule all lie in a plane or on a line, or there are
+// none. The normal is that of the plane, or else zero.
+static bool _is_flat(const GranuleLattice::Neighbors &p_neighbors, int32_t p_count, const Vec3d &p_cell_size, Vec3d &r_normal) {
+	r_normal = { 0.0, 0.0, 0.0 };
+	Vec3d first = r_normal;
+	Vec3d normal = r_normal;
+	for (int d = 0; d < BOND_COUNT; d++) {
+		if (p_neighbors.ids[d] == p_count) {
+			continue;
+		}
+		// Whole numbers, so these are exact.
+		const Vec3d direction = { double(BOND_DIRECTIONS[d][0]), double(BOND_DIRECTIONS[d][1]), double(BOND_DIRECTIONS[d][2]) };
+		if (first.length_squared() == 0.0) {
+			first = direction;
+		} else if (normal.length_squared() == 0.0) {
+			normal = first.cross(direction);
+		} else if (normal.dot(direction) != 0.0) {
+			return false;
+		}
+	}
+	if (normal.length_squared() != 0.0) {
+		r_normal = Vec3d{ normal.x / p_cell_size.x, normal.y / p_cell_size.y, normal.z / p_cell_size.z }.normalized();
+	}
+	return true;
+}
+
 bool GranuleSettler::_prepare(const GranuleState &p_state, double p_step_scale) {
 	count = p_state.get_count();
 	groups = (count + 3) / 4;
@@ -802,7 +834,7 @@ bool GranuleSettler::_prepare(const GranuleState &p_state, double p_step_scale) 
 	for (Values &values : stresses) {
 		values.resize_initialized(groups + 1);
 	}
-	for (Values *values : { &bond_stiffness, &bond_sums, &bond_counts, &shares, &shear, &yields, &flow_rates, &scales, &volume_parts, &gains, &softening, &averages, &held_pressures, &next_held_pressures }) {
+	for (Values *values : { &bond_stiffness, &bond_sums, &bond_counts, &shares, &shear, &yields, &flow_rates, &scales, &volume_parts, &gains, &softening, &averages, &held_pressures, &next_held_pressures, &bulk_weights, &bond_normals[0], &bond_normals[1], &bond_normals[2] }) {
 		values->resize_initialized(groups + 1);
 	}
 	for (LocalVector<Float4x9> *matrices : { &shapes, &rotations, &flows, &deformations, &moments, &rests }) {
@@ -841,6 +873,12 @@ bool GranuleSettler::_prepare(const GranuleState &p_state, double p_step_scale) 
 		}
 		_at(bond_counts, i) = bonds;
 		_at(shares, i) = 1.0 / (1.0 + bonds);
+		Vec3d normal;
+		const bool is_flat = _is_flat(lattice.neighbors[i], count, p_state.cell_size, normal);
+		_at(bond_normals[0], i) = normal.x;
+		_at(bond_normals[1], i) = normal.y;
+		_at(bond_normals[2], i) = normal.z;
+		_at(bulk_weights, i) = is_flat && normal.length_squared() == 0.0 ? 0.0f : 1.0f;
 		const Matrix3d &shape = lattice.shapes[i];
 		_set_lane(shapes[i / 4], i % 4, shape.to_float());
 		_set_lane(moments[i / 4], i % 4, (shape.adjugate() * (1.0 / shape.determinant())).to_float());
@@ -866,7 +904,10 @@ bool GranuleSettler::_prepare(const GranuleState &p_state, double p_step_scale) 
 	}
 	const double max_shear = max_stiffness / YOUNG_FACTOR;
 	const double density = p_state.mass / p_state.volume;
-	step_time = STEP_FACTOR * p_step_scale * bonded_spacing * min_scale / Math::sqrt(6.0 * max_shear / density);
+	// Where bonds are missing, the same pressure pulls harder at those left.
+	const double step_stiffness = _get_pressure_stiffness() * STEP_FACTOR * STEP_FACTOR * bonded_spacing * bonded_spacing / 6.0;
+	const double thin_scale = step_stiffness > MAX_STEP_STIFFNESS ? Math::sqrt(MAX_STEP_STIFFNESS / step_stiffness) : 1.0;
+	step_time = STEP_FACTOR * p_step_scale * thin_scale * bonded_spacing * min_scale / Math::sqrt(6.0 * max_shear / density);
 	for (int32_t i = 0; i < count; i++) {
 		_at(flow_rates, i) = MIN(1.0f, step_time / MAX(flow_time[i], 1e-9f));
 	}
@@ -879,6 +920,95 @@ bool GranuleSettler::_prepare(const GranuleState &p_state, double p_step_scale) 
 	return _make_probes(p_state);
 }
 
+// How stiff the pressure makes the stiffest mode of the undeformed lattice, as a
+// multiple of the shear modulus times the volume of a granule. It is found by
+// letting the forces of a motion be the next motion, over and over, which ends at
+// the stiffest one. It comes out a few percent low.
+double GranuleSettler::_get_pressure_stiffness() const {
+	LocalVector<Vec3d> motion;
+	LocalVector<double> gain;
+	LocalVector<double> average;
+	// With one more at the end that stands for a missing neighbor.
+	motion.resize_initialized(count + 1);
+	gain.resize_initialized(count + 1);
+	average.resize_initialized(count + 1);
+	uint32_t random = 1;
+	const auto get_random = [&]() {
+		random = random * 1664525 + 1013904223;
+		return double(random >> 8) / (1 << 23) - 1.0;
+	};
+	for (int32_t i = 0; i < count; i++) {
+		motion[i].x = get_random();
+		motion[i].y = get_random();
+		motion[i].z = get_random();
+	}
+	const auto average_gain = [&](int32_t p_granule, const LocalVector<double> &p_values) {
+		double sum = p_values[p_granule];
+		for (int32_t other : lattice.neighbors[p_granule].ids) {
+			sum += p_values[other];
+		}
+		return sum;
+	};
+	Vec3d bonds[BOND_COUNT];
+	for (int d = 0; d < BOND_COUNT; d++) {
+		bonds[d] = { BOND_DIRECTIONS[d][0] * double(cell[0]), BOND_DIRECTIONS[d][1] * double(cell[1]), BOND_DIRECTIONS[d][2] * double(cell[2]) };
+	}
+	double result = 0.0;
+	for (int round = 0; round < STIFFNESS_ROUNDS; round++) {
+		double squares = 0.0;
+		for (int32_t i = 0; i < count; i++) {
+			squares += motion[i].length_squared();
+		}
+		if (!(squares > 0.0)) {
+			return 0.0;
+		}
+		// The change of volume, and its average over neighbors.
+		const double factor = 1.0 / Math::sqrt(squares);
+		for (int32_t i = 0; i < count; i++) {
+			motion[i] = motion[i] * factor;
+		}
+		for (int32_t i = 0; i < count; i++) {
+			Matrix3d sum = {};
+			for (int d = 0; d < BOND_COUNT; d++) {
+				const int32_t other = lattice.neighbors[i].ids[d];
+				if (other != count) {
+					const Vec3d change = motion[other] - motion[i];
+					sum.c[0] = sum.c[0] + change * bonds[d].x;
+					sum.c[1] = sum.c[1] + change * bonds[d].y;
+					sum.c[2] = sum.c[2] + change * bonds[d].z;
+				}
+			}
+			// The shapes are symmetric.
+			const Matrix3d &shape = lattice.shapes[i];
+			gain[i] = (sum.c[0].dot(shape.c[0]) + sum.c[1].dot(shape.c[1]) + sum.c[2].dot(shape.c[2])) * _at(bulk_weights, i);
+		}
+		// Twice the energy, for a motion of the length one.
+		result = 0.0;
+		for (int32_t i = 0; i < count; i++) {
+			const double mean = average_gain(i, gain) * _at(shares, i);
+			result += mean * mean * (1.0 - OWN_BULK) + gain[i] * gain[i] * OWN_BULK;
+			average[i] = mean * _at(shares, i) * (1.0 - OWN_BULK);
+		}
+		// The force that goes with it.
+		for (int32_t i = 0; i < count; i++) {
+			motion[i] = { 0.0, 0.0, 0.0 };
+		}
+		for (int32_t i = 0; i < count; i++) {
+			const double pressure = (average_gain(i, average) + gain[i] * OWN_BULK) * _at(bulk_weights, i);
+			const Matrix3d stress = lattice.shapes[i] * pressure;
+			for (int d = 0; d < BOND_COUNT; d++) {
+				const int32_t other = lattice.neighbors[i].ids[d];
+				if (other != count) {
+					const Vec3d force = stress * bonds[d];
+					motion[other] = motion[other] + force;
+					motion[i] = motion[i] - force;
+				}
+			}
+		}
+	}
+	return result * BULK_FACTOR;
+}
+
 void GranuleSettler::_link_groups() {
 	links.resize(groups);
 	scattered_ids.clear();
@@ -886,6 +1016,11 @@ void GranuleSettler::_link_groups() {
 	for (int32_t g = 0; g < groups; g++) {
 		GroupLinks &link = links[g];
 		link.straight = true;
+		link.flat = false;
+		for (int lane = 0; lane < 4 && g * 4 + lane < count; lane++) {
+			const int32_t i = g * 4 + lane;
+			link.flat = link.flat || _at(bulk_weights, i) == 0.0f || _at(bond_normals[0], i) != 0.0f || _at(bond_normals[1], i) != 0.0f || _at(bond_normals[2], i) != 0.0f;
+		}
 		for (int k = 0; k < 9; k++) {
 			for (int lane = 0; lane < 4 && k % 4 != 0; lane++) {
 				link.straight = link.straight && shapes[g].m[k].v[lane] == 0.0f;
@@ -1192,6 +1327,22 @@ double GranuleSettler::_get_plate_distance(int p_mover, const Vec3d &p_place, do
 	return distance;
 }
 
+// The deformation, but across a plane that all bonds of a granule lie in, it is as
+// thick as the flow alone makes it and stands upright.
+//
+// There the deformation goes by the rotation of the granule, for want of bonds.
+// Were its volume to go by that too, the pressure would turn the granules without
+// a force that answers, which feeds their motion for as long as they are apart.
+_FORCE_INLINE_ Mat3x4 GranuleSettler::_fill_planes(const Mat3x4 &p_deformation, const Mat3x4 &p_rest, int32_t p_group) const {
+	const Vec3x4 normal = { Lanes::load(bond_normals[0][p_group]), Lanes::load(bond_normals[1][p_group]), Lanes::load(bond_normals[2][p_group]) };
+	const Vec3x4 upright = p_deformation.cofactors() * normal;
+	const Vec3x4 rest_upright = p_rest.cofactors() * normal;
+	const Lanes sizes = (upright.dot(upright) * rest_upright.dot(rest_upright)).sqrt();
+	// All of this is zero for a granule without such a plane.
+	const Vec3x4 change = upright * (Lanes::load(scales[p_group]) / sizes.max(Lanes::all(1e-6f))) - p_deformation * normal;
+	return { { p_deformation.c[0] + change * normal.x, p_deformation.c[1] + change * normal.y, p_deformation.c[2] + change * normal.z } };
+}
+
 // Adds up the bonds of each granule, each times its rest direction, and gets the
 // deformation and the change of volume from that. A missing neighbor is one at
 // zero, so nothing has to be asked.
@@ -1266,11 +1417,15 @@ void GranuleSettler::_update_deformations() {
 		}
 		const Mat3x4 deformation = links_p[i].straight ? sum.stretched(shapes_p[i]) : sum * Mat3x4::load(shapes_p[i]);
 		deformation.store(deformations_p[i]);
-		const Mat3x4 area = deformation.cofactors();
+		const Mat3x4 filled = links_p[i].flat ? _fill_planes(deformation, rest, i) : deformation;
+		const Mat3x4 area = filled.cofactors();
 		// Flowing does not change the volume, so this need not look at it.
 		const Lanes inverse_scale = one / scale;
 		const Lanes inverse_cube = inverse_scale * inverse_scale * inverse_scale;
-		const Lanes gain = deformation.c[0].dot(area.c[0]) * inverse_cube - one;
+		Lanes gain = filled.c[0].dot(area.c[0]) * inverse_cube - one;
+		if (links_p[i].flat) {
+			gain = gain * Lanes::load(bulk_weights[i]);
+		}
 		gain_sum = gain_sum + gain * Lanes::load(volume_parts_p[i]);
 		gain.store(gains_p[i]);
 		// Along a direction in which material is pressed flat, each bit further
@@ -1364,7 +1519,7 @@ void GranuleSettler::_update_stresses() {
 		const Lanes gain = Lanes::load(gains_p[p_group]);
 		const Lanes beyond = gain - gain.max(Lanes::all(-SHARED_GAIN)).min(Lanes::all(SHARED_GAIN));
 		const Lanes own_bulk = Lanes::all(BULK_FACTOR * granule_volume) * modulus * Lanes::load(softening_p[p_group]);
-		const Lanes pressure = p_fetch.add_up(averages_p, p_group) + own_bulk * (gain * Lanes::all(OWN_BULK) + beyond);
+		Lanes pressure = p_fetch.add_up(averages_p, p_group) + own_bulk * (gain * Lanes::all(OWN_BULK) + beyond);
 
 		Mat3x4 rotation = Mat3x4::load(rotations_p[p_group]);
 		Mat3x4 flow = Mat3x4::load(flows_p[p_group]);
@@ -1445,7 +1600,13 @@ void GranuleSettler::_update_stresses() {
 		// forces of an even pressure add up to nothing for any deformation only
 		// then, and what was left over would pull the granules out of line under a
 		// high one.
-		const Mat3x4 area = deformation.cofactors();
+		Mat3x4 area;
+		if (p_fetch.link.flat) {
+			area = _fill_planes(deformation, old_rest, p_group).cofactors();
+			pressure = pressure * Lanes::load(bulk_weights[p_group]);
+		} else {
+			area = deformation.cofactors();
+		}
 		const Mat3x4 growing = p_fetch.link.straight ? area.stretched(shapes_p[p_group]) : area * Mat3x4::load(shapes_p[p_group]);
 		const Lanes bond = Lanes::all(-2.0f / bond_norm * granule_volume) * modulus * scale * scale;
 		for (int c = 0; c < 3; c++) {
