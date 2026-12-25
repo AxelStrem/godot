@@ -691,6 +691,15 @@ void ResourceLoader::_run_load_task(void *p_userdata) {
 			_loaded_callback(res, load_task.local_path);
 		}
 	} else if (!ignoring) {
+		// Binary resources are in the cache while they load. If this was the last reference to one
+		// that failed, it must leave the cache, or it would be found below half-filled.
+		Ref<Resource> failed_ref_override;
+		{
+			MutexLock thread_load_lock(thread_load_mutex);
+			SWAP(failed_ref_override, load_task.ref_override);
+		}
+		failed_ref_override.unref();
+
 		res = ResourceCache::get_ref(load_task.local_path);
 		if (res.is_valid() && _loaded_callback) {
 			_loaded_callback(res, load_task.local_path);
