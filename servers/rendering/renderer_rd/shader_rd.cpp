@@ -757,7 +757,10 @@ void ShaderRD::_compile_version_end(Version *p_version, int p_group) {
 		return;
 	}
 	WorkerThreadPool::GroupID group_task = p_version->group_compilation_tasks[p_group];
-	WorkerThreadPool::get_singleton()->wait_for_group_task_completion(group_task);
+	// The version mutex is held here, and callers may hold others. If this thread is also loading a script, releasing
+	// the script cache mutex and relocking it after the wait would deadlock with another thread that locked it in the
+	// meantime and needs this same shader. Compiling variants never involves scripts, so it's safe to keep it locked.
+	WorkerThreadPool::get_singleton()->wait_for_group_task_completion_keeping_locks(group_task);
 	p_version->group_compilation_tasks.write[p_group] = 0;
 
 	bool all_valid = true;

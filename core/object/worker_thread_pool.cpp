@@ -471,9 +471,7 @@ void WorkerThreadPool::_lock_unlockable_mutexes() {
 #ifdef THREADS_ENABLED
 	for (uint32_t i = 0; i < MAX_UNLOCKABLE_LOCKS; i++) {
 		UnlockableLocks &ul = unlockable_locks[i];
-		// A lock released so this thread could run an unrelated task belongs to that
-		// release site until it takes it back. A nested wait must not reclaim it.
-		if (ul.ulock && !ul.released_for_task) {
+		if (ul.ulock) {
 			ul.ulock->lock();
 			if (ul.lock_count) {
 				*ul.lock_count = ul.saved_lock_count;
@@ -488,48 +486,14 @@ void WorkerThreadPool::_unlock_unlockable_mutexes() {
 #ifdef THREADS_ENABLED
 	for (uint32_t i = 0; i < MAX_UNLOCKABLE_LOCKS; i++) {
 		UnlockableLocks &ul = unlockable_locks[i];
-		if (ul.ulock && !ul.released_for_task) {
+		if (ul.ulock) {
+			// The recursion count has to be cleared too, or a task run by this thread in the
+			// meantime would see a non-zero count on a mutex nobody holds and skip locking it.
 			if (ul.lock_count) {
 				ul.saved_lock_count = *ul.lock_count;
 				*ul.lock_count = 0;
 			}
 			ul.ulock->unlock();
-		}
-	}
-#endif
-}
-
-// Same as the above pair, but for the case where this thread goes on to run an
-// unrelated task instead of blocking. The recursion count has to be cleared too, or
-// that task would see a non-zero count on a mutex nobody holds and skip locking it.
-// The flag keeps nested waits inside that task from touching these locks.
-void WorkerThreadPool::_release_unlockable_mutexes_for_task() {
-#ifdef THREADS_ENABLED
-	for (uint32_t i = 0; i < MAX_UNLOCKABLE_LOCKS; i++) {
-		UnlockableLocks &ul = unlockable_locks[i];
-		if (ul.ulock && !ul.released_for_task) {
-			if (ul.lock_count) {
-				ul.saved_lock_count = *ul.lock_count;
-				*ul.lock_count = 0;
-			}
-			ul.ulock->unlock();
-			ul.released_for_task = true;
-		}
-	}
-#endif
-}
-
-void WorkerThreadPool::_reacquire_unlockable_mutexes_after_task() {
-#ifdef THREADS_ENABLED
-	for (uint32_t i = 0; i < MAX_UNLOCKABLE_LOCKS; i++) {
-		UnlockableLocks &ul = unlockable_locks[i];
-		if (ul.ulock && ul.released_for_task) {
-			ul.ulock->lock();
-			if (ul.lock_count) {
-				*ul.lock_count = ul.saved_lock_count;
-				ul.saved_lock_count = 0;
-			}
-			ul.released_for_task = false;
 		}
 	}
 #endif
@@ -642,17 +606,31 @@ void WorkerThreadPool::_wait_collaboratively(ThreadData *p_caller_pool_thread, T
 			// needs one of them. A nested resource load blocking on the GDScript cache
 			// mutex held further up this same stack is the case seen in practice.
 			// Release them for the duration, so the stolen task can take them for real.
-			bool released_for_task = false;
+			// It may also enter an allowance zone for the same lock, so it has to start with
+			// no slots in use, as on a fresh thread. Sharing ours would mix up its locking
+			// state with that of the task it interrupts.
+#ifdef THREADS_ENABLED
+			UnlockableLocks interrupted_locks[MAX_UNLOCKABLE_LOCKS];
 			if (this == singleton) {
-				_release_unlockable_mutexes_for_task();
-				released_for_task = true;
+				_unlock_unlockable_mutexes();
+				for (uint32_t i = 0; i < MAX_UNLOCKABLE_LOCKS; i++) {
+					interrupted_locks[i] = unlockable_locks[i];
+					unlockable_locks[i] = UnlockableLocks();
+				}
 			}
+#endif
 
 			_process_task(task_to_process);
 
-			if (released_for_task) {
-				_reacquire_unlockable_mutexes_after_task();
+#ifdef THREADS_ENABLED
+			if (this == singleton) {
+				for (uint32_t i = 0; i < MAX_UNLOCKABLE_LOCKS; i++) {
+					DEV_ASSERT(!unlockable_locks[i].ulock);
+					unlockable_locks[i] = interrupted_locks[i];
+				}
+				_lock_unlockable_mutexes();
 			}
+#endif
 		}
 	}
 }
@@ -829,6 +807,14 @@ bool WorkerThreadPool::is_group_task_completed(GroupID p_group) const {
 }
 
 void WorkerThreadPool::wait_for_group_task_completion(GroupID p_group) {
+	_wait_for_group_task_completion(p_group, true);
+}
+
+void WorkerThreadPool::wait_for_group_task_completion_keeping_locks(GroupID p_group) {
+	_wait_for_group_task_completion(p_group, false);
+}
+
+void WorkerThreadPool::_wait_for_group_task_completion(GroupID p_group, bool p_release_unlockable_mutexes) {
 #ifdef THREADS_ENABLED
 	task_mutex.lock();
 	Group **groupp = groups.getptr(p_group);
@@ -840,11 +826,11 @@ void WorkerThreadPool::wait_for_group_task_completion(GroupID p_group) {
 	{
 		Group *group = *groupp;
 
-		if (this == singleton) {
+		if (this == singleton && p_release_unlockable_mutexes) {
 			_unlock_unlockable_mutexes();
 		}
 		group->done_semaphore.wait();
-		if (this == singleton) {
+		if (this == singleton && p_release_unlockable_mutexes) {
 			_lock_unlockable_mutexes();
 		}
 
@@ -898,7 +884,6 @@ uint32_t WorkerThreadPool::_thread_enter_unlock_allowance_zone(THREADING_NAMESPA
 			unlockable_locks[i].ulock = &p_ulock;
 			unlockable_locks[i].lock_count = p_lock_count;
 			unlockable_locks[i].saved_lock_count = 0;
-			unlockable_locks[i].released_for_task = false;
 			unlockable_locks[i].rc = 1;
 			return i;
 		}
@@ -913,7 +898,6 @@ void WorkerThreadPool::thread_exit_unlock_allowance_zone(uint32_t p_zone_id) {
 		unlockable_locks[p_zone_id].ulock = nullptr;
 		unlockable_locks[p_zone_id].lock_count = nullptr;
 		unlockable_locks[p_zone_id].saved_lock_count = 0;
-		unlockable_locks[p_zone_id].released_for_task = false;
 	}
 }
 #endif

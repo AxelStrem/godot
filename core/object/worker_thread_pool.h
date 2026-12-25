@@ -177,6 +177,7 @@ private:
 	static void _thread_function(void *p_user);
 
 	void _process_task(Task *p_task);
+	void _wait_for_group_task_completion(GroupID p_group, bool p_release_unlockable_mutexes);
 
 	void _post_tasks(Task **p_tasks, uint32_t p_count, bool p_high_priority, MutexLock<BinaryMutex> &p_lock, bool p_pump_task);
 	void _notify_threads(const ThreadData *p_current_thread_data, uint32_t p_process_count, uint32_t p_promote_count);
@@ -194,9 +195,6 @@ private:
 		// can clear it and restore it afterwards. Null for plain mutexes.
 		uint32_t *lock_count = nullptr;
 		uint32_t saved_lock_count = 0;
-		// Set while the lock is released so this thread can run an unrelated task.
-		// Nested waits must leave such a lock alone; only the release site restores it.
-		bool released_for_task = false;
 	};
 	static thread_local UnlockableLocks unlockable_locks[MAX_UNLOCKABLE_LOCKS];
 #endif
@@ -236,8 +234,6 @@ private:
 
 	void _lock_unlockable_mutexes();
 	void _unlock_unlockable_mutexes();
-	void _release_unlockable_mutexes_for_task();
-	void _reacquire_unlockable_mutexes_after_task();
 
 protected:
 	static void _bind_methods();
@@ -279,6 +275,10 @@ public:
 	uint32_t get_group_processed_element_count(GroupID p_group) const;
 	bool is_group_task_completed(GroupID p_group) const;
 	void wait_for_group_task_completion(GroupID p_group);
+	// For callers holding other locks. Mutexes in an unlock allowance zone stay locked during the wait, because
+	// relocking them afterwards could deadlock with a thread that holds them and wants one of the caller's locks.
+	// The tasks of the group must never need those mutexes.
+	void wait_for_group_task_completion_keeping_locks(GroupID p_group);
 
 	_FORCE_INLINE_ int get_thread_count() const {
 #ifdef THREADS_ENABLED
