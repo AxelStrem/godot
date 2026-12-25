@@ -723,6 +723,14 @@ bool WorkerThreadPool::is_group_task_completed(GroupID p_group) const {
 }
 
 void WorkerThreadPool::wait_for_group_task_completion(GroupID p_group) {
+	_wait_for_group_task_completion(p_group, true);
+}
+
+void WorkerThreadPool::wait_for_group_task_completion_keeping_locks(GroupID p_group) {
+	_wait_for_group_task_completion(p_group, false);
+}
+
+void WorkerThreadPool::_wait_for_group_task_completion(GroupID p_group, bool p_release_unlockable_mutexes) {
 #ifdef THREADS_ENABLED
 	task_mutex.lock();
 	Group **groupp = groups.getptr(p_group);
@@ -734,11 +742,11 @@ void WorkerThreadPool::wait_for_group_task_completion(GroupID p_group) {
 	{
 		Group *group = *groupp;
 
-		if (this == singleton) {
+		if (this == singleton && p_release_unlockable_mutexes) {
 			_unlock_unlockable_mutexes();
 		}
 		group->done_semaphore.wait();
-		if (this == singleton) {
+		if (this == singleton && p_release_unlockable_mutexes) {
 			_lock_unlockable_mutexes();
 		}
 
