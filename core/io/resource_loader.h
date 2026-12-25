@@ -227,6 +227,7 @@ private:
 	static thread_local int load_nesting;
 	static thread_local HashMap<int, HashMap<String, Ref<Resource>>> res_ref_overrides; // Outermost key is nesting level.
 	static thread_local ThreadLoadTask *curr_load_task;
+	static thread_local WorkerThreadPool::TaskID own_pool_task; // The loader's own pool task running on this thread, if any.
 
 	static SafeBinaryMutex<BINARY_MUTEX_TAG> thread_load_mutex;
 	friend SafeBinaryMutex<BINARY_MUTEX_TAG> &_get_res_loader_mutex();

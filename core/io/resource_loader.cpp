@@ -349,7 +349,11 @@ void ResourceLoader::_run_queued_load_task(void *p_userdata) {
 		load_token->reference();
 	}
 
+	// A pool thread that waits can run another task on top, so the previous value has to be restored.
+	WorkerThreadPool::TaskID own_pool_task_backup = own_pool_task;
+	own_pool_task = WorkerThreadPool::get_singleton()->get_caller_task_id();
 	_run_load_task(load_task);
+	own_pool_task = own_pool_task_backup;
 
 	// Declared before the lock, so that the resources are freed after it is released.
 	Ref<Resource> resource;
@@ -849,6 +853,11 @@ Ref<ResourceLoader::LoadToken> ResourceLoader::_load_start(const String &p_path,
 			WorkerThreadPool::TaskID tid = WorkerThreadPool::get_singleton()->get_caller_task_id();
 			if (tid != WorkerThreadPool::INVALID_TASK_ID) {
 				load_task_ptr->task_id = tid;
+				if (tid != own_pool_task) {
+					// A pool task of someone else (e.g., a script) has taken over the outer load while waiting for it.
+					// That task is not the loader's to wait for, as doing so would use up its ID.
+					load_task_ptr->awaited = true;
+				}
 			} else {
 				load_task_ptr->thread_id = Thread::get_caller_id();
 			}
@@ -1814,6 +1823,7 @@ thread_local bool ResourceLoader::import_thread = false;
 thread_local int ResourceLoader::load_nesting = 0;
 thread_local HashMap<int, HashMap<String, Ref<Resource>>> ResourceLoader::res_ref_overrides;
 thread_local ResourceLoader::ThreadLoadTask *ResourceLoader::curr_load_task = nullptr;
+thread_local WorkerThreadPool::TaskID ResourceLoader::own_pool_task = WorkerThreadPool::INVALID_TASK_ID;
 
 SafeBinaryMutex<ResourceLoader::BINARY_MUTEX_TAG> &_get_res_loader_mutex() {
 	return ResourceLoader::thread_load_mutex;
