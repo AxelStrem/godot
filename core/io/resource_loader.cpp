@@ -1446,6 +1446,22 @@ Ref<Resource> ResourceLoader::claim_resource_ref_override(const String &p_path, 
 	return to_fill;
 }
 
+// For a load that was refused a script with ERR_BUSY, because the script is waiting for it.
+// The script may not be compiled yet, so this is only for those who just store the reference.
+Ref<Resource> ResourceLoader::get_unfinished_script(const String &p_path) {
+	const String local_path = _validate_local_path(p_path);
+	Ref<Resource> res;
+	{
+		MutexLock thread_load_lock(thread_load_mutex);
+		HashMap<String, ThreadLoadTask>::Iterator E = thread_load_tasks.find(local_path);
+		if (E) {
+			// It may have finished in the meantime, if it ran twice.
+			res = E->value.status == THREAD_LOAD_IN_PROGRESS ? E->value.ref_override : E->value.resource;
+		}
+	}
+	return Object::cast_to<Script>(res.ptr()) ? res : Ref<Resource>();
+}
+
 bool ResourceLoader::exists(const String &p_path, const String &p_type_hint) {
 	String local_path = _validate_local_path(p_path);
 

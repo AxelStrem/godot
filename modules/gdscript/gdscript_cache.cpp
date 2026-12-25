@@ -381,6 +381,9 @@ Ref<GDScript> GDScriptCache::get_full_script(const String &p_path, Error &r_erro
 		}
 	}
 
+	// A scene this script preloads may have the script on it, and needs the reference before the script is compiled.
+	ResourceLoader::claim_resource_ref_override(p_path, script);
+
 	// Allowing lifting the lock might cause a script to be reloaded multiple times,
 	// which, as a last resort deadlock prevention strategy, is a good tradeoff.
 	{
