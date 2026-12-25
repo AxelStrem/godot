@@ -736,6 +736,15 @@ void ResourceLoader::_run_load_task(void *p_userdata) {
 		failed_ref_override.unref();
 
 		res = ResourceCache::get_ref(load_task.local_path);
+		if (res.is_valid()) {
+			// If the load runs twice, the other run may still be filling the one in the cache.
+			MutexLock thread_load_lock(thread_load_mutex);
+			if (load_task.filled_resources.has(res->get_instance_id())) {
+				failed_ref_override = res; // Freed after the mutex is released.
+				res.unref();
+			}
+		}
+		failed_ref_override.unref();
 		if (res.is_valid() && _loaded_callback) {
 			_loaded_callback(res, load_task.local_path);
 		}
@@ -1456,15 +1465,20 @@ Ref<Resource> ResourceLoader::claim_resource_ref_override(const String &p_path, 
 	}
 
 	MutexLock thread_load_lock(thread_load_mutex);
+	Ref<Resource> to_fill = p_resource;
 	// If the load runs twice, the other run must fill an object of its own.
-	if (curr_load_task->ref_override_taken || curr_load_task->status != THREAD_LOAD_IN_PROGRESS) {
-		return p_resource;
+	if (!curr_load_task->ref_override_taken && curr_load_task->status == THREAD_LOAD_IN_PROGRESS) {
+		if (curr_load_task->ref_override.is_null()) {
+			curr_load_task->ref_override = p_resource;
+		}
+		curr_load_task->ref_override_taken = curr_load_task->ref_override.is_valid();
+		to_fill = curr_load_task->ref_override;
 	}
-	if (curr_load_task->ref_override.is_null()) {
-		curr_load_task->ref_override = p_resource;
+	// One that has the path already was in the cache before, and is being replaced.
+	if (to_fill.is_valid() && to_fill->get_path() != p_path) {
+		curr_load_task->filled_resources.push_back(to_fill->get_instance_id());
 	}
-	curr_load_task->ref_override_taken = curr_load_task->ref_override.is_valid();
-	return curr_load_task->ref_override;
+	return to_fill;
 }
 
 bool ResourceLoader::exists(const String &p_path, const String &p_type_hint) {

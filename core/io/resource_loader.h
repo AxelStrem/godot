@@ -195,6 +195,7 @@ private:
 		CacheMode cache_mode = CACHE_MODE_REUSE;
 		Error error = OK;
 		Ref<Resource> resource;
+		LocalVector<ObjectID> filled_resources; // What the runs of this load made and fill, so not to be used if it fails.
 		Ref<Resource> ref_override; // The object being filled, or to be filled, for inner loads that need this resource before it is done.
 		LocalVector<Ref<Resource>> resource_dependencies; // We need to keep these alive for as long as the task is alive at least.
 		ThreadLoadTask *parent_task = nullptr;
