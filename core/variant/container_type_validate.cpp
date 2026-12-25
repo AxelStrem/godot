@@ -30,6 +30,7 @@
 
 #include "core/variant/container_type_validate.h"
 
+#include "core/io/resource.h"
 #include "core/variant/type_helpers.h"
 #include "core/variant/variant_utility.h"
 
@@ -76,14 +77,20 @@ bool ContainerTypeValidate::_internal_validate_object(const Variant &p_variant) 
 	Script *other_script = object->get_script_instance() != nullptr ? object->get_script_instance()->get_script() : nullptr;
 
 	// Check base script..
-	if (other_script == nullptr) {
-		return false;
-	}
-	if (!other_script->inherits_script(script)) {
-		return false;
+	if (other_script != nullptr && other_script->inherits_script(script)) {
+		return true;
 	}
 
-	return true;
+	const Resource *resource = Object::cast_to<Resource>(object);
+	if (resource == nullptr) {
+		return false;
+	}
+	if (resource->is_script_pending()) {
+		return true; // It gets its script once that is compiled.
+	}
+	// It may have got it from another thread since the check above.
+	other_script = object->get_script_instance() != nullptr ? object->get_script_instance()->get_script() : nullptr;
+	return other_script != nullptr && other_script->inherits_script(script);
 }
 
 String ContainerTypeValidate::error_string(const Variant &p_variant, const char *p_slot) const {

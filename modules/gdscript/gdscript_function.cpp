@@ -32,6 +32,7 @@
 
 #include "gdscript.h"
 
+#include "core/io/resource.h"
 #include "core/object/class_db.h"
 #include "core/variant/container_type_validate.h"
 
@@ -51,6 +52,17 @@ ContainerType GDScriptDataType::make_container_type() const {
 	container_type.class_name = native_type;
 	container_type.script = script_type;
 	return container_type;
+}
+
+bool GDScriptDataType::_has_script_type(const Object *p_object) const {
+	Script *base = p_object->get_script_instance() ? p_object->get_script_instance()->get_script() : nullptr;
+	while (base != nullptr) {
+		if (base == script_type) {
+			return true;
+		}
+		base = base->get_base_script().ptr();
+	}
+	return false;
 }
 
 bool GDScriptDataType::is_type(const Variant &p_variant, bool p_allow_implicit_conversion) const {
@@ -122,16 +134,20 @@ bool GDScriptDataType::is_type(const Variant &p_variant, bool p_allow_implicit_c
 				return !was_freed;
 			}
 
-			Script *base = obj && obj->get_script_instance() ? obj->get_script_instance()->get_script() : nullptr;
-			bool valid = false;
-			while (base != nullptr) {
-				if (base == script_type) {
-					valid = true;
-					break;
-				}
-				base = base->get_base_script().ptr();
+			if (_has_script_type(obj)) {
+				return true;
 			}
-			return valid;
+
+			const Resource *resource = Object::cast_to<Resource>(obj);
+			if (!resource) {
+				return false;
+			}
+			if (resource->is_script_pending()) {
+				// It gets its script once that is compiled. Compiled code relies on the native type.
+				return native_type == StringName() || obj->is_class(native_type);
+			}
+			// It may have got it from another thread since the check above.
+			return _has_script_type(obj);
 		} break;
 	}
 	return false;

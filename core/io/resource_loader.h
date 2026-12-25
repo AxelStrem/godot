@@ -35,6 +35,7 @@
 #include "core/object/gdvirtual.gen.h"
 #include "core/object/worker_thread_pool.h"
 #include "core/os/thread.h"
+#include "core/templates/pair.h"
 
 namespace CoreBind {
 class ResourceLoader;
@@ -131,6 +132,9 @@ public:
 		LOAD_THREAD_DISTRIBUTE,
 	};
 
+	// Properties of a resource whose script is not compiled yet, starting with the script itself.
+	using PostponedProperties = LocalVector<Pair<StringName, Variant>>;
+
 	struct LoadToken : public RefCounted {
 		String local_path;
 		String user_path;
@@ -217,6 +221,9 @@ private:
 		};
 		LocalVector<ResourceChangedConnection> resource_changed_connections;
 
+		uint32_t runs = 0; // More than one if the load runs again while an earlier run can't go on.
+		LocalVector<Pair<Ref<Resource>, PostponedProperties>> postponed_properties; // Of others, for when this script is compiled.
+
 		ThreadLoadTask() :
 				awaited(false),
 				need_wait(true),
@@ -253,6 +260,15 @@ private:
 	static uint32_t load_tasks_in_use; // By threads that may still touch them after the load has finished.
 	static bool cleaning_tasks;
 	static bool exiting; // Set for good once the load tasks have been cleared.
+
+	static HashSet<String> unfinished_loads; // Those that others were given already, while a run of them still goes on.
+	static HashMap<String, HashSet<String>> incomplete_loads; // Which loads were given something unfinished or incomplete, and what.
+	static void _add_incomplete_load(const String &p_dependency);
+	static bool _is_incomplete_load(const String &p_local_path);
+	static bool _can_wait_until_complete();
+	static void _wait_until_complete(const String &p_local_path);
+
+	static void _set_postponed_property(Resource *p_resource, const StringName &p_name, Variant p_value);
 
 	static HashMap<String, LoadToken *> user_load_tokens;
 
@@ -334,7 +350,10 @@ public:
 	static Ref<Resource> ensure_resource_ref_override_for_outer_load(const String &p_path, const String &p_res_type);
 	static Ref<Resource> get_resource_ref_override(const String &p_path);
 	static Ref<Resource> claim_resource_ref_override(const String &p_path, const Ref<Resource> &p_resource);
-	static Ref<Resource> get_unfinished_script(const String &p_path, bool p_only_compiled);
+	static Ref<Resource> get_unfinished_script(const String &p_path);
+
+	static void set_or_postpone_property(Resource *p_resource, const StringName &p_name, const Variant &p_value, PostponedProperties &r_postponed);
+	static void set_postponed_properties(const Ref<Resource> &p_resource, PostponedProperties &p_postponed);
 
 	static bool is_cleaning_tasks();
 

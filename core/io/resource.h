@@ -33,6 +33,7 @@
 #include "core/io/resource_uid.h" // IWYU pragma: export. Make available to all resources.
 #include "core/object/gdvirtual.gen.h"
 #include "core/object/ref_counted.h"
+#include "core/templates/safe_refcount.h"
 #include "core/templates/self_list.h"
 
 class Node;
@@ -89,6 +90,8 @@ private:
 	friend class SceneState;
 	Node *local_scene = nullptr;
 
+	SafeFlag script_pending;
+
 	SelfList<Resource> remapped_list;
 
 	using DuplicateRemapCacheT = HashMap<Ref<Resource>, Ref<Resource>>;
@@ -129,6 +132,13 @@ public:
 	static void (*_update_configuration_warning)(); // Used by the editor.
 
 	void update_configuration_warning();
+
+	// Set by the resource loader until the resource has its script, which may still have to be compiled. Others may get
+	// the resource before that, and typed properties and containers have to accept it then. It is cleared after the script
+	// is set, so whoever finds it clear must look at the script again.
+	void set_script_pending(bool p_pending) { script_pending.set_to(p_pending); }
+	bool is_script_pending() const { return script_pending.is_set(); }
+
 	virtual bool editor_can_reload_from_file();
 	virtual void reset_state(); // For resources that store state in non-exposed properties, such as via _validate_property or _get_property_list, this function must be implemented to clear them.
 	virtual Error copy_from(const Ref<Resource> &p_resource);
