@@ -578,44 +578,19 @@ void ResourceLoader::_run_load_task(void *p_userdata) {
 		MessageQueue::get_singleton()->flush();
 	}
 
-	thread_load_mutex.lock();
-	bool thread_load_mutex_held = true;
-
-	bool was_finished = load_task.finished_load;
-	if (load_task.resource.is_valid()) {
-		load_task.finished_load = true;
-	}
-
-	load_task.resource = res;
-
-	load_task.progress = 1.0; // It was fully loaded at this point, so force progress to 1.0.
-	load_task.error = load_err;
-
 	bool ignoring = load_task.cache_mode == CACHE_MODE_IGNORE || load_task.cache_mode == CACHE_MODE_IGNORE_DEEP;
 	bool replacing = load_task.cache_mode == CACHE_MODE_REPLACE || load_task.cache_mode == CACHE_MODE_REPLACE_DEEP;
-	if (load_task.resource.is_valid()) {
-		// From now on, no critical section needed as no one will write to the task anymore.
+	if (res.is_valid()) {
+		// Another thread may be finishing the same load, so the task is left alone until the resource is set up.
+		// Holding this thread's own reference meanwhile keeps the resource in the cache once it's registered.
 		// Moreover, the mutex being unlocked is a requirement if some of the calls below
 		// that set the resource up invoke code that in turn requests resource loading.
-		thread_load_mutex.unlock();
-		thread_load_mutex_held = false;
-
 		if (!ignoring) {
 			ResourceCache::lock.lock(); // Check and operations must happen atomically.
 			bool pending_unlock = true;
 			Ref<Resource> old_res = ResourceCache::get_ref(load_task.local_path);
-			if (was_finished) {
-				// If another thread already finished the entire load wait for it to complete
-				// cache registration, then use their instance.
-				while (!old_res.is_valid()) {
-					ResourceCache::lock.unlock();
-					OS::get_singleton()->delay_usec(1000);
-					ResourceCache::lock.lock();
-					old_res = ResourceCache::get_ref(load_task.local_path);
-				}
-			}
 			if (old_res.is_valid()) {
-				if (old_res != load_task.resource) {
+				if (old_res != res) {
 					// Resource can already exists at this point for two reasons:
 					// a) The load uses replace mode.
 					// b) There were more than one load in flight for the same path because of deadlock prevention.
@@ -623,55 +598,51 @@ void ResourceLoader::_run_load_task(void *p_userdata) {
 					ResourceCache::lock.unlock();
 					pending_unlock = false;
 					if (replacing) {
-						old_res->copy_from(load_task.resource);
+						old_res->copy_from(res);
 					}
-					load_task.resource = old_res;
+					res = old_res;
 				}
 			} else {
-				load_task.resource->set_path(load_task.local_path);
+				res->set_path(load_task.local_path);
 			}
 			if (pending_unlock) {
 				ResourceCache::lock.unlock();
 			}
 		} else {
-			load_task.resource->set_path_cache(load_task.local_path);
+			res->set_path_cache(load_task.local_path);
 		}
 
 		if (xl_remapped) {
-			load_task.resource->set_as_translation_remapped(true);
+			res->set_as_translation_remapped(true);
 		}
 
 #ifdef TOOLS_ENABLED
-		load_task.resource->set_edited(false);
+		res->set_edited(false);
 		if (timestamp_on_load) {
 			uint64_t mt = FileAccess::get_modified_time(remapped_path);
 			//printf("mt %s: %lli\n",remapped_path.utf8().get_data(),mt);
-			load_task.resource->set_last_modified_time(mt);
+			res->set_last_modified_time(mt);
 		}
 #endif
 
 		if (_loaded_callback) {
-			_loaded_callback(load_task.resource, load_task.local_path);
+			_loaded_callback(res, load_task.local_path);
 		}
 	} else if (!ignoring) {
-		Ref<Resource> existing = ResourceCache::get_ref(load_task.local_path);
-		if (existing.is_valid()) {
-			load_task.resource = existing;
-			load_task.status = THREAD_LOAD_LOADED;
-			load_task.progress = 1.0;
-
-			thread_load_mutex.unlock();
-			thread_load_mutex_held = false;
-
-			if (_loaded_callback) {
-				_loaded_callback(load_task.resource, load_task.local_path);
-			}
+		res = ResourceCache::get_ref(load_task.local_path);
+		if (res.is_valid() && _loaded_callback) {
+			_loaded_callback(res, load_task.local_path);
 		}
 	}
 
-	if (!thread_load_mutex_held) {
-		thread_load_mutex.lock();
+	thread_load_mutex.lock();
+
+	// If another thread finished the same load first, its result stands, as it may be in use already.
+	if (load_task.status == THREAD_LOAD_IN_PROGRESS || load_task.resource.is_null()) {
+		load_task.resource = res;
+		load_task.error = load_err;
 	}
+	load_task.progress = 1.0; // It was fully loaded at this point, so force progress to 1.0.
 
 	if (cleaning_tasks) {
 		// If we are cleaning don't wake up yielders here.
