@@ -335,18 +335,34 @@ Ref<Resource> ResourceLoader::_load(const String &p_path, const String &p_origin
 // What the worker pool runs for a load. Another thread may have done the load by then, and the
 // load tasks may even have been cleared, so the pointer is only good if it is still registered.
 void ResourceLoader::_run_queued_load_task(void *p_userdata) {
+	ThreadLoadTask *load_task = (ThreadLoadTask *)p_userdata;
+	LoadToken *load_token = nullptr;
 	{
 		MutexLock thread_load_lock(thread_load_mutex);
-		if (!queued_load_tasks.erase((ThreadLoadTask *)p_userdata)) {
+		if (!queued_load_tasks.erase(load_task)) {
 			return;
 		}
 		load_tasks_in_use++;
+		// Whoever drops the last reference may wait for this pool task with the mutex held,
+		// so keep one until the mutex is not needed here anymore.
+		load_token = load_task->load_token;
+		load_token->reference();
 	}
 
-	_run_load_task(p_userdata);
+	_run_load_task(load_task);
+
+	// Declared before the lock, so that the resources are freed after it is released.
+	Ref<Resource> resource;
+	LocalVector<Ref<Resource>> resource_dependencies;
 
 	MutexLock thread_load_lock(thread_load_mutex);
 	load_tasks_in_use--;
+	if (load_token->unreference()) {
+		SWAP(resource, load_task->resource);
+		SWAP(resource_dependencies, load_task->resource_dependencies);
+		load_task->awaited = true; // This is the pool task that would be awaited.
+		memdelete(load_token); // Frees the load task as well.
+	}
 }
 
 // This implementation must allow re-entrancy for a task that started awaiting in a deeper stack frame.
