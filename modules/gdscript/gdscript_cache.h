@@ -33,12 +33,23 @@
 #include "gdscript.h"
 
 #include "core/object/ref_counted.h"
+#include "core/object/worker_thread_pool.h"
 #include "core/os/safe_binary_mutex.h"
 #include "core/templates/hash_map.h"
 #include "core/templates/hash_set.h"
+#include "core/templates/local_vector.h"
 
 class GDScriptAnalyzer;
 class GDScriptParser;
+
+class GDScriptParserRef;
+
+// Parsers that may refer to each other, as they share the work of analyzing the scripts they depend on.
+struct GDScriptParserSet {
+	// String key is full path.
+	HashMap<String, GDScriptParserRef *> parser_map;
+	HashMap<String, HashSet<String>> parser_inverse_dependencies;
+};
 
 class GDScriptParserRef : public RefCounted {
 	GDSOFTCLASS(GDScriptParserRef, RefCounted);
@@ -59,6 +70,7 @@ private:
 	Error result = OK;
 	String path;
 	uint32_t source_hash = 0;
+	GDScriptParserSet *parser_set = nullptr;
 	bool clearing = false;
 	bool abandoned = false;
 
@@ -84,13 +96,15 @@ class TestGDScriptCacheAccessor;
 
 class GDScriptCache {
 	// String key is full path.
-	HashMap<String, GDScriptParserRef *> parser_map;
 	HashMap<String, Vector<ObjectID>> abandoned_parser_map;
 	HashMap<String, Ref<GDScript>> shallow_gdscript_cache;
 	HashMap<String, Ref<GDScript>> full_gdscript_cache;
 	HashMap<String, Ref<GDScript>> static_gdscript_cache;
 	HashMap<String, HashSet<String>> dependencies;
-	HashMap<String, HashSet<String>> parser_inverse_dependencies;
+
+	// Sets live as long as the cache. There are only as many as there were analyses in progress at once.
+	LocalVector<GDScriptParserSet *> parser_sets;
+	LocalVector<GDScriptParserSet *> idle_parser_sets; // The last one was used most recently.
 
 	friend class GDScript;
 	friend class GDScriptParserRef;
@@ -108,12 +122,39 @@ private:
 	static SafeBinaryMutex<BINARY_MUTEX_TAG> mutex;
 	friend SafeBinaryMutex<BINARY_MUTEX_TAG> &_get_gdscript_cache_mutex();
 
+	static GDScriptParserSet *_get_parser_set();
+	static void _remove_parser(GDScriptParserSet *p_set, const String &p_path);
+
 public:
+	/**
+	 * Keeps the parsers of a script being analyzed away from any other analysis.
+	 *
+	 * The cache mutex may be lifted while a script is analyzed, if it waits for a resource. Its parsers are
+	 * half done then, and another analysis would take what is still being resolved for a cyclic reference.
+	 * An analysis started by another one on its behalf is part of it, and shares its parsers.
+	 */
+	class AnalysisSession {
+		friend class GDScriptCache;
+
+		static thread_local AnalysisSession *current;
+
+		AnalysisSession *previous = nullptr;
+		GDScriptParserSet *parser_set = nullptr;
+		WorkerThreadPool::TaskID task_id = WorkerThreadPool::INVALID_TASK_ID;
+		bool is_nested = false;
+
+		static AnalysisSession *get_current();
+
+	public:
+		AnalysisSession();
+		~AnalysisSession();
+	};
+
 	static void move_script(const String &p_from, const String &p_to);
 	static void remove_script(const String &p_path);
 	static Ref<GDScriptParserRef> get_parser(const String &p_path, GDScriptParserRef::Status status, Error &r_error, const String &p_owner = String());
-	static bool has_parser(const String &p_path);
 	static void remove_parser(const String &p_path);
+	static void remove_outdated_parsers(const String &p_path, uint32_t p_source_hash);
 	static String get_source_code(const String &p_path);
 	static Vector<uint8_t> get_binary_tokens(const String &p_path);
 	static Ref<GDScript> get_shallow_script(const String &p_path, Error &r_error, const String &p_owner = String());

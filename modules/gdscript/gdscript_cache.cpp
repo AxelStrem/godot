@@ -139,7 +139,7 @@ GDScriptParserRef::~GDScriptParserRef() {
 
 	if (!abandoned) {
 		MutexLock lock(GDScriptCache::singleton->mutex);
-		GDScriptCache::singleton->parser_map.erase(path);
+		parser_set->parser_map.erase(path);
 	}
 }
 
@@ -152,6 +152,55 @@ SafeBinaryMutex<GDScriptCache::BINARY_MUTEX_TAG> &_get_gdscript_cache_mutex() {
 template <>
 thread_local SafeBinaryMutex<GDScriptCache::BINARY_MUTEX_TAG>::TLSData SafeBinaryMutex<GDScriptCache::BINARY_MUTEX_TAG>::tls_data(_get_gdscript_cache_mutex());
 SafeBinaryMutex<GDScriptCache::BINARY_MUTEX_TAG> GDScriptCache::mutex;
+
+thread_local GDScriptCache::AnalysisSession *GDScriptCache::AnalysisSession::current = nullptr;
+
+GDScriptCache::AnalysisSession *GDScriptCache::AnalysisSession::get_current() {
+	// While a pool thread waits, it may run an unrelated task on top of the one that is waiting.
+	// The session further down the stack is not in charge then.
+	if (current && current->task_id == WorkerThreadPool::get_singleton()->get_caller_task_id()) {
+		return current;
+	}
+	return nullptr;
+}
+
+GDScriptCache::AnalysisSession::AnalysisSession() {
+	MutexLock lock(singleton->mutex);
+
+	if (const AnalysisSession *outer = get_current()) {
+		parser_set = outer->parser_set;
+		is_nested = true;
+	} else {
+		parser_set = _get_parser_set();
+		singleton->idle_parser_sets.erase(parser_set);
+	}
+
+	task_id = WorkerThreadPool::get_singleton()->get_caller_task_id();
+	previous = current;
+	current = this;
+}
+
+GDScriptCache::AnalysisSession::~AnalysisSession() {
+	MutexLock lock(singleton->mutex);
+
+	current = previous;
+	if (!is_nested) {
+		singleton->idle_parser_sets.push_back(parser_set);
+	}
+}
+
+GDScriptParserSet *GDScriptCache::_get_parser_set() {
+	if (const AnalysisSession *session = AnalysisSession::get_current()) {
+		return session->parser_set;
+	}
+
+	if (singleton->idle_parser_sets.is_empty()) {
+		GDScriptParserSet *parser_set = memnew(GDScriptParserSet);
+		singleton->parser_sets.push_back(parser_set);
+		singleton->idle_parser_sets.push_back(parser_set);
+	}
+	return singleton->idle_parser_sets[singleton->idle_parser_sets.size() - 1];
+}
 
 void GDScriptCache::move_script(const String &p_from, const String &p_to) {
 	if (singleton == nullptr || p_from == p_to || p_from.is_empty()) {
@@ -199,8 +248,10 @@ void GDScriptCache::remove_script(const String &p_path) {
 
 	singleton->abandoned_parser_map.erase(p_path);
 
-	if (singleton->parser_map.has(p_path)) {
-		singleton->parser_map[p_path]->clear();
+	for (GDScriptParserSet *parser_set : singleton->parser_sets) {
+		if (parser_set->parser_map.has(p_path)) {
+			parser_set->parser_map[p_path]->clear();
+		}
 	}
 
 	remove_parser(p_path);
@@ -212,13 +263,14 @@ void GDScriptCache::remove_script(const String &p_path) {
 
 Ref<GDScriptParserRef> GDScriptCache::get_parser(const String &p_path, GDScriptParserRef::Status p_status, Error &r_error, const String &p_owner) {
 	MutexLock lock(singleton->mutex);
+	GDScriptParserSet *parser_set = _get_parser_set();
 	Ref<GDScriptParserRef> ref;
 	if (!p_owner.is_empty() && p_path != p_owner) {
 		singleton->dependencies[p_owner].insert(p_path);
-		singleton->parser_inverse_dependencies[p_path].insert(p_owner);
+		parser_set->parser_inverse_dependencies[p_path].insert(p_owner);
 	}
-	if (singleton->parser_map.has(p_path)) {
-		ref = Ref<GDScriptParserRef>(singleton->parser_map[p_path]);
+	if (parser_set->parser_map.has(p_path)) {
+		ref = Ref<GDScriptParserRef>(parser_set->parser_map[p_path]);
 		if (ref.is_null()) {
 			r_error = ERR_INVALID_DATA;
 			return ref;
@@ -231,35 +283,54 @@ Ref<GDScriptParserRef> GDScriptCache::get_parser(const String &p_path, GDScriptP
 		}
 		ref.instantiate();
 		ref->path = p_path;
-		singleton->parser_map[p_path] = ref.ptr();
+		ref->parser_set = parser_set;
+		parser_set->parser_map[p_path] = ref.ptr();
 	}
 	r_error = ref->raise_status(p_status);
 
 	return ref;
 }
 
-bool GDScriptCache::has_parser(const String &p_path) {
-	MutexLock lock(singleton->mutex);
-	return singleton->parser_map.has(p_path);
-}
-
 void GDScriptCache::remove_parser(const String &p_path) {
 	MutexLock lock(singleton->mutex);
 
-	if (singleton->parser_map.has(p_path)) {
-		GDScriptParserRef *parser_ref = singleton->parser_map[p_path];
+	for (GDScriptParserSet *parser_set : singleton->parser_sets) {
+		_remove_parser(parser_set, p_path);
+	}
+}
+
+void GDScriptCache::remove_outdated_parsers(const String &p_path, uint32_t p_source_hash) {
+	MutexLock lock(singleton->mutex);
+
+	const GDScriptParserSet *current_set = _get_parser_set();
+	for (GDScriptParserSet *parser_set : singleton->parser_sets) {
+		GDScriptParserRef **parser_ref = parser_set->parser_map.getptr(p_path);
+		if (!parser_ref || (*parser_ref)->source_hash == p_source_hash) {
+			continue;
+		}
+		if (parser_set != current_set && (*parser_ref)->status == GDScriptParserRef::EMPTY) {
+			// It has not read the source yet, and another analysis may be about to.
+			continue;
+		}
+		_remove_parser(parser_set, p_path);
+	}
+}
+
+void GDScriptCache::_remove_parser(GDScriptParserSet *p_set, const String &p_path) {
+	if (p_set->parser_map.has(p_path)) {
+		GDScriptParserRef *parser_ref = p_set->parser_map[p_path];
 		parser_ref->abandoned = true;
 		singleton->abandoned_parser_map[p_path].push_back(parser_ref->get_instance_id());
 	}
 
 	// Can't clear the parser because some other parser might be currently using it in the chain of calls.
-	singleton->parser_map.erase(p_path);
+	p_set->parser_map.erase(p_path);
 
 	// Have to copy while iterating, because parser_inverse_dependencies is modified.
-	HashSet<String> ideps(singleton->parser_inverse_dependencies[p_path]);
-	singleton->parser_inverse_dependencies.erase(p_path);
+	HashSet<String> ideps(p_set->parser_inverse_dependencies[p_path]);
+	p_set->parser_inverse_dependencies.erase(p_path);
 	for (String idep_path : ideps) {
-		remove_parser(idep_path);
+		_remove_parser(p_set, idep_path);
 	}
 }
 
@@ -464,7 +535,9 @@ void GDScriptCache::clear() {
 	}
 	singleton->cleared = true;
 
-	singleton->parser_inverse_dependencies.clear();
+	for (GDScriptParserSet *parser_set : singleton->parser_sets) {
+		parser_set->parser_inverse_dependencies.clear();
+	}
 
 	for (const KeyValue<String, Vector<ObjectID>> &KV : singleton->abandoned_parser_map) {
 		for (ObjectID parser_ref_id : KV.value) {
@@ -478,11 +551,13 @@ void GDScriptCache::clear() {
 	singleton->abandoned_parser_map.clear();
 
 	RBSet<Ref<GDScriptParserRef>> parser_map_refs;
-	for (KeyValue<String, GDScriptParserRef *> &E : singleton->parser_map) {
-		parser_map_refs.insert(E.value);
-	}
+	for (GDScriptParserSet *parser_set : singleton->parser_sets) {
+		for (KeyValue<String, GDScriptParserRef *> &E : parser_set->parser_map) {
+			parser_map_refs.insert(E.value);
+		}
 
-	singleton->parser_map.clear();
+		parser_set->parser_map.clear();
+	}
 
 	for (Ref<GDScriptParserRef> &E : parser_map_refs) {
 		if (E.is_valid()) {
@@ -503,6 +578,9 @@ GDScriptCache::GDScriptCache() {
 GDScriptCache::~GDScriptCache() {
 	if (!cleared) {
 		clear();
+	}
+	for (GDScriptParserSet *parser_set : parser_sets) {
+		memdelete(parser_set);
 	}
 	singleton = nullptr;
 }
