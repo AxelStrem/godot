@@ -186,6 +186,7 @@ Ref<PackedScene> ResourceLoaderText::_parse_node_tag(VariantParser::ResourcePars
 	Ref<PackedScene> packed_scene = ResourceLoader::get_resource_ref_override(local_path);
 	if (packed_scene.is_null()) {
 		packed_scene.instantiate();
+		packed_scene = ResourceLoader::claim_resource_ref_override(local_path, packed_scene);
 	}
 
 	while (true) {
@@ -523,7 +524,7 @@ Error ResourceLoaderText::load() {
 
 		ext_resources[id].path = path;
 		ext_resources[id].type = type;
-		ext_resources[id].load_token = ResourceLoader::_load_start(path, type, use_sub_threads ? ResourceLoader::LOAD_THREAD_DISTRIBUTE : ResourceLoader::LOAD_THREAD_FROM_CURRENT, cache_mode_for_external);
+		ext_resources[id].load_token = ResourceLoader::_load_start(path, type, use_sub_threads ? ResourceLoader::LOAD_THREAD_DISTRIBUTE : ResourceLoader::LOAD_THREAD_FROM_CURRENT, cache_mode_for_external, false, true);
 		if (ext_resources[id].load_token.is_null()) {
 			if (ResourceLoader::get_abort_on_missing_resources()) {
 				error = ERR_FILE_CORRUPT;
@@ -756,6 +757,10 @@ Error ResourceLoaderText::load() {
 				}
 
 				resource = Ref<Resource>(r);
+			}
+
+			if (missing_resource.is_null()) {
+				resource = ResourceLoader::claim_resource_ref_override(local_path, resource);
 			}
 		}
 
