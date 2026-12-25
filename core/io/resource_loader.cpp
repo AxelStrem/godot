@@ -1164,31 +1164,44 @@ Ref<Resource> ResourceLoader::_load_complete_inner(LoadToken &p_load_token, Erro
 				}
 				load_task_ptr->connections_propagated = true;
 			}
-		} else if (Thread::is_main_thread()) {
+		} else if (!exiting || Thread::is_main_thread()) {
 			// A leaf task being awaited => Propagate the resource changed connections.
-			// On the main thread it's safe to migrate the connections to the standard signal mechanism.
+			// Signals are thread-safe, so any thread can migrate them to the standard signal mechanism.
+			// Leaving it to the main thread would deadlock if that is waiting for this one.
+
+			// The same path may still be loading on another thread, which can add connections and drop its
+			// duplicate of the resource. So use a copy, and keep both ends of every connection alive.
+			struct PendingConnection {
+				Ref<Resource> source;
+				Ref<RefCounted> target;
+				Callable callable;
+				uint32_t flags = 0;
+			};
+			LocalVector<PendingConnection> pending;
+			for (const ThreadLoadTask::ResourceChangedConnection &rcc : load_task_ptr->resource_changed_connections) {
+				pending.push_back({ Ref<Resource>(rcc.source), ObjectDB::get_ref<RefCounted>(rcc.callable.get_object_id()), rcc.callable, rcc.flags });
+			}
+
+			load_tasks_in_use++;
 			p_thread_load_lock.temp_unlock();
-			for (const ThreadLoadTask::ResourceChangedConnection &rcc : load_task_ptr->resource_changed_connections) {
-				if (rcc.callable.is_valid()) {
-					rcc.source->connect_changed(rcc.callable, rcc.flags);
+			{
+				// Another thread awaiting the same task may be making the same connections.
+				static Mutex connect_mutex;
+				MutexLock connect_lock(connect_mutex);
+
+				// This thread may be in the middle of another load, which must not collect these connections.
+				int load_nesting_backup = load_nesting;
+				load_nesting = 0;
+				for (const PendingConnection &pc : pending) {
+					if (pc.source.is_valid() && pc.callable.is_valid()) {
+						pc.source->connect_changed(pc.callable, pc.flags);
+					}
 				}
+				load_nesting = load_nesting_backup;
 			}
+			pending.clear(); // May free resources, so not with the mutex held.
 			p_thread_load_lock.temp_relock();
-		} else if (!exiting && !load_task_ptr->resource_changed_connections.is_empty()) {
-			// On non-main threads, we have to queue and call it done when processed.
-			// Queue with the mutex held, so it can't happen after the last flush that is sure to come at exit.
-			for (const ThreadLoadTask::ResourceChangedConnection &rcc : load_task_ptr->resource_changed_connections) {
-				if (rcc.callable.is_valid()) {
-					MessageQueue::get_main_singleton()->push_callable(callable_mp(rcc.source, &Resource::connect_changed).bind(rcc.callable, rcc.flags));
-				}
-			}
-			if (!import_thread) { // Main thread is blocked by initial resource reimport, do not wait.
-				CoreBind::Semaphore done;
-				MessageQueue::get_main_singleton()->push_callable(callable_mp(&done, &CoreBind::Semaphore::post).bind(1));
-				p_thread_load_lock.temp_unlock();
-				done.wait(); // The load task may be gone after this.
-				p_thread_load_lock.temp_relock();
-			}
+			load_tasks_in_use--;
 		}
 	}
 
