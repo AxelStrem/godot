@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "core/os/mutex.h"
 #include "core/templates/pair.h"
 #include "servers/rendering/rendering_server_enums.h"
 #include "servers/rendering/shader_language.h"
@@ -112,6 +113,9 @@ public:
 	};
 
 private:
+	// Shaders may be created from any thread, and all the ones of a type share a compiler, whose state is below.
+	Mutex mutex;
+
 	ShaderLanguage parser;
 
 	String _get_sampler_name(ShaderLanguage::TextureFilter p_filter, ShaderLanguage::TextureRepeat p_repeat);
