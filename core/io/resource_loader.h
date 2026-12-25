@@ -197,6 +197,7 @@ private:
 		LocalVector<Ref<Resource>> resource_dependencies; // We need to keep these alive for as long as the task is alive at least.
 		ThreadLoadTask *parent_task = nullptr;
 		HashSet<String> sub_tasks;
+		Vector<String> ignore_deep_parents; // With CACHE_MODE_IGNORE_DEEP, the paths of the loads this one is nested in.
 
 		bool awaited : 1; // If it's in the pool, this helps not awaiting from more than one dependent thread.
 		bool need_wait : 1;
@@ -235,6 +236,14 @@ private:
 	static HashMap<String, ThreadLoadTask> thread_load_tasks;
 	static HashMap<int, ThreadLoadTask *> thread_waiting_on; // The waiting thread keeps the task alive.
 	static LocalVector<int> yielders;
+	struct LoadWait {
+		const ThreadLoadTask *waiter = nullptr;
+		const ThreadLoadTask *target = nullptr;
+	};
+	static LocalVector<LoadWait> load_waits; // Which load can't go on before which other one is done. A load that runs twice may be there twice.
+	static bool _is_cyclic_wait(const ThreadLoadTask *p_waiter, const ThreadLoadTask *p_target);
+	static void _add_load_wait(const ThreadLoadTask *p_waiter, const ThreadLoadTask *p_target);
+	static void _remove_load_wait(const ThreadLoadTask *p_waiter, const ThreadLoadTask *p_target);
 	static HashSet<ThreadLoadTask *> queued_load_tasks; // Those whose pool task has not begun yet.
 	static uint32_t load_tasks_in_use; // By threads that may still touch them after the load has finished.
 	static bool cleaning_tasks;
