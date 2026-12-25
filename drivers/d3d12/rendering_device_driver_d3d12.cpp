@@ -2057,6 +2057,8 @@ RDD::SamplerID RenderingDeviceDriverD3D12::sampler_create(const SamplerState &p_
 	}
 
 	D3D12_SAMPLER_DESC &sampler_desc = samplers[slot];
+	// Uniform sets share sampler descriptors by hashing these contents, so nothing may be left over from a reused slot.
+	sampler_desc = {};
 
 	// D3D12 does not support anisotropic nearest filtering.
 	bool use_anisotropy = p_state.use_anisotropy && p_state.min_filter == RDD::SAMPLER_FILTER_LINEAR && p_state.mag_filter == RDD::SAMPLER_FILTER_LINEAR;
@@ -3564,6 +3566,7 @@ RDD::UniformSetID RenderingDeviceDriverD3D12::uniform_set_create(VectorView<Boun
 	}
 
 	// Allocate range for sampler descriptors. Since we do not have much space for samplers, and many uniform sets use identical ones, it's very beneficial to cache and reuse them.
+	// The key is made of what the samplers are rather than their IDs, as callers may create samplers of their own with the same state (e.g. every 3D viewport does).
 	bool create_samplers = false;
 	if (uniform_set.sampler_descriptor_count > 0) {
 		uint32_t sampler_key = HASH_MURMUR3_SEED;
@@ -3573,12 +3576,12 @@ RDD::UniformSetID RenderingDeviceDriverD3D12::uniform_set_create(VectorView<Boun
 			switch (uniform.type) {
 				case UNIFORM_TYPE_SAMPLER: {
 					for (uint32_t j = 0; j < uniform.ids.size(); j++) {
-						sampler_key = hash_murmur3_one_64(uniform.ids[j].id, sampler_key);
+						sampler_key = hash_murmur3_buffer(&samplers[uniform.ids[j].id], sizeof(D3D12_SAMPLER_DESC), sampler_key);
 					}
 				} break;
 				case UNIFORM_TYPE_SAMPLER_WITH_TEXTURE: {
 					for (uint32_t j = 0; j < uniform.ids.size(); j += 2) {
-						sampler_key = hash_murmur3_one_64(uniform.ids[j].id, sampler_key);
+						sampler_key = hash_murmur3_buffer(&samplers[uniform.ids[j].id], sizeof(D3D12_SAMPLER_DESC), sampler_key);
 					}
 				} break;
 				default: {
@@ -3606,6 +3609,8 @@ RDD::UniformSetID RenderingDeviceDriverD3D12::uniform_set_create(VectorView<Boun
 				}
 
 				VersatileResource::free(resources_allocator, uniform_set_info);
+				// Otherwise a later set with the same samplers would find this entry, which has no descriptors.
+				sampler_descriptor_heap_allocations.erase(sampler_key);
 
 				ERR_FAIL_COND_V_MSG(err == ERR_OUT_OF_MEMORY, UniformSetID(), "Cannot create uniform set because there's not enough room in the SAMPLERS descriptors heap.\n"
 																			  "Please increase the value of the rendering/rendering_device/d3d12/max_sampler_descriptors project setting.");
