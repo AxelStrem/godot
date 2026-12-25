@@ -144,7 +144,7 @@ public:
 
 	static const int BINARY_MUTEX_TAG = 1;
 
-	static Ref<LoadToken> _load_start(const String &p_path, const String &p_type_hint, LoadThreadMode p_thread_mode, CacheMode p_cache_mode, bool p_for_user = false);
+	static Ref<LoadToken> _load_start(const String &p_path, const String &p_type_hint, LoadThreadMode p_thread_mode, CacheMode p_cache_mode, bool p_for_user = false, bool p_for_dependency = false);
 	static Ref<Resource> _load_complete(LoadToken &p_load_token, Error *r_error);
 
 private:
@@ -182,6 +182,7 @@ private:
 		WorkerThreadPool::TaskID task_id = 0; // Used if run on a worker thread from the pool.
 		Thread::ID thread_id = 0; // Used if running on an user thread (e.g., simple non-threaded load).
 		int thread_index = -1;
+		Thread::ID runner_id = Thread::UNASSIGNED_ID; // Tells threads outside the pool apart, which all have the index -1.
 		ConditionVariable *cond_var = nullptr; // In not in the worker pool or already awaiting, this is used as a secondary awaiting mechanism.
 		uint32_t awaiters_count = 0;
 		LoadToken *load_token = nullptr;
@@ -194,6 +195,7 @@ private:
 		CacheMode cache_mode = CACHE_MODE_REUSE;
 		Error error = OK;
 		Ref<Resource> resource;
+		Ref<Resource> ref_override; // The object being filled, or to be filled, for inner loads that need this resource before it is done.
 		LocalVector<Ref<Resource>> resource_dependencies; // We need to keep these alive for as long as the task is alive at least.
 		ThreadLoadTask *parent_task = nullptr;
 		HashSet<String> sub_tasks;
@@ -205,6 +207,7 @@ private:
 		bool use_sub_threads : 1;
 		bool started_load : 1;
 		bool connections_propagated : 1;
+		bool ref_override_taken : 1; // By the run of this load that fills it.
 
 		struct ResourceChangedConnection {
 			Resource *source = nullptr;
@@ -219,14 +222,14 @@ private:
 				in_progress_check(false),
 				use_sub_threads(false),
 				started_load(false),
-				connections_propagated(false) {}
+				connections_propagated(false),
+				ref_override_taken(false) {}
 	};
 	static void _run_load_task(void *p_userdata);
 	static void _run_queued_load_task(void *p_userdata);
 
 	static thread_local bool import_thread;
 	static thread_local int load_nesting;
-	static thread_local HashMap<int, HashMap<String, Ref<Resource>>> res_ref_overrides; // Outermost key is nesting level.
 	static thread_local ThreadLoadTask *curr_load_task;
 	static thread_local WorkerThreadPool::TaskID own_pool_task; // The loader's own pool task running on this thread, if any.
 
@@ -244,6 +247,7 @@ private:
 	static bool _is_cyclic_wait(const ThreadLoadTask *p_waiter, const ThreadLoadTask *p_target);
 	static void _add_load_wait(const ThreadLoadTask *p_waiter, const ThreadLoadTask *p_target);
 	static void _remove_load_wait(const ThreadLoadTask *p_waiter, const ThreadLoadTask *p_target);
+	static void _remove_all_load_waits(const ThreadLoadTask *p_load_task);
 	static HashSet<ThreadLoadTask *> queued_load_tasks; // Those whose pool task has not begun yet.
 	static uint32_t load_tasks_in_use; // By threads that may still touch them after the load has finished.
 	static bool cleaning_tasks;
@@ -328,6 +332,7 @@ public:
 
 	static Ref<Resource> ensure_resource_ref_override_for_outer_load(const String &p_path, const String &p_res_type);
 	static Ref<Resource> get_resource_ref_override(const String &p_path);
+	static Ref<Resource> claim_resource_ref_override(const String &p_path, const Ref<Resource> &p_resource);
 
 	static bool is_cleaning_tasks();
 
