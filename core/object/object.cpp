@@ -1748,6 +1748,7 @@ void Object::disconnect(const StringName &p_signal, const Callable &p_callable) 
 bool Object::_disconnect(const StringName &p_signal, const Callable &p_callable, bool p_force) {
 	ERR_FAIL_COND_V_MSG(p_callable.is_null(), false, vformat("Cannot disconnect from '%s': the provided callable is null.", p_signal)); // Should use `is_null`, see note in `connect` about the use of `is_valid`.
 	Object *target_object = p_callable.get_object();
+	Callable dropped; // Freed after the lock is released, as that may free other objects.
 	ObjectSignalLock signal_lock(this, target_object);
 
 	SignalData *s = signal_map.getptr(p_signal);
@@ -1770,6 +1771,7 @@ bool Object::_disconnect(const StringName &p_signal, const Callable &p_callable,
 		}
 	}
 
+	dropped = slot->conn.callable;
 	if (likely(target_object)) {
 		target_object->connections.erase(slot->cE);
 	}
@@ -2452,30 +2454,53 @@ Object::~Object() {
 		ERR_PRINT(vformat("Object '%s' was freed or unreferenced while a signal is being emitted from it. Try connecting to the signal using 'CONNECT_DEFERRED' flag, or use queue_free() to free the object (if this object is a Node) to avoid this error and potential crashes.", to_string()));
 	}
 
-	// Drop all connections to the signals of this object.
-	while (signal_map.size()) {
-		// Avoid regular iteration so erasing is safe.
-		KeyValue<StringName, SignalData> &E = *signal_map.begin();
-		SignalData *s = &E.value;
+	bool has_connections;
+	{
+		// An object at the other end may be going away on another thread. If it has just dropped the
+		// last connection, this waits until it no longer uses this object.
+		ObjectSignalLock signal_lock(this);
+		has_connections = signal_map.size() || connections.size();
+	}
+	if (has_connections) {
+		// Freeing a callable may free other objects, so that is left until the mutex is released.
+		LocalVector<Callable> dropped;
 
-		for (const KeyValue<Callable, SignalData::Slot> &slot_kv : s->slot_map) {
-			Object *target = slot_kv.value.conn.callable.get_object();
-			if (likely(target)) {
-				ObjectSignalLock signal_lock(this, target);
-				target->connections.erase(slot_kv.value.cE);
+		// Two connected objects may be freed on two threads at once. Each looks up the other one and changes
+		// its lists, so the other one must not get past this point meanwhile.
+		static Mutex drop_mutex;
+		MutexLock drop_lock(drop_mutex);
+
+		// Drop all connections to the signals of this object.
+		while (signal_map.size()) {
+			// Avoid regular iteration so erasing is safe.
+			KeyValue<StringName, SignalData> &E = *signal_map.begin();
+			SignalData *s = &E.value;
+
+			for (const KeyValue<Callable, SignalData::Slot> &slot_kv : s->slot_map) {
+				if (slot_kv.value.conn.callable.is_custom()) {
+					dropped.push_back(slot_kv.value.conn.callable);
+				}
+				Object *target = slot_kv.value.conn.callable.get_object();
+				if (likely(target)) {
+					ObjectSignalLock signal_lock(this, target);
+					target->connections.erase(slot_kv.value.cE);
+				}
 			}
+
+			signal_map.erase(E.key);
 		}
 
-		signal_map.erase(E.key);
-	}
-
-	// Disconnect signals that connect to this object.
-	while (connections.size()) {
-		Connection c = connections.front()->get();
-		bool disconnected = c.signal.get_object()->_disconnect(c.signal.get_name(), c.callable, true);
-		if (unlikely(!disconnected)) {
-			// If the disconnect has failed, abandon the connection to avoid getting trapped in an infinite loop here.
-			connections.pop_front();
+		// Disconnect signals that connect to this object.
+		while (connections.size()) {
+			Connection c = connections.front()->get();
+			if (c.callable.is_custom()) {
+				dropped.push_back(c.callable);
+			}
+			bool disconnected = c.signal.get_object()->_disconnect(c.signal.get_name(), c.callable, true);
+			if (unlikely(!disconnected)) {
+				// If the disconnect has failed, abandon the connection to avoid getting trapped in an infinite loop here.
+				connections.pop_front();
+			}
 		}
 	}
 

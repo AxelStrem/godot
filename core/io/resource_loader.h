@@ -203,7 +203,6 @@ private:
 		bool in_progress_check : 1; // Measure against recursion cycles in progress reporting. Cycles are not expected, but can happen due to how it's currently implemented.
 		bool use_sub_threads : 1;
 		bool started_load : 1;
-		bool finished_load : 1;
 		bool connections_propagated : 1;
 
 		struct ResourceChangedConnection {
@@ -219,7 +218,6 @@ private:
 				in_progress_check(false),
 				use_sub_threads(false),
 				started_load(false),
-				finished_load(false),
 				connections_propagated(false) {}
 	};
 	static void _run_load_task(void *p_userdata);
@@ -229,12 +227,13 @@ private:
 	static thread_local int load_nesting;
 	static thread_local HashMap<int, HashMap<String, Ref<Resource>>> res_ref_overrides; // Outermost key is nesting level.
 	static thread_local ThreadLoadTask *curr_load_task;
+	static thread_local WorkerThreadPool::TaskID own_pool_task; // The loader's own pool task running on this thread, if any.
 
 	static SafeBinaryMutex<BINARY_MUTEX_TAG> thread_load_mutex;
 	friend SafeBinaryMutex<BINARY_MUTEX_TAG> &_get_res_loader_mutex();
 
 	static HashMap<String, ThreadLoadTask> thread_load_tasks;
-	static HashMap<int, String> thread_waiting_on;
+	static HashMap<int, ThreadLoadTask *> thread_waiting_on; // The waiting thread keeps the task alive.
 	static LocalVector<int> yielders;
 	static HashSet<ThreadLoadTask *> queued_load_tasks; // Those whose pool task has not begun yet.
 	static uint32_t load_tasks_in_use; // By threads that may still touch them after the load has finished.
