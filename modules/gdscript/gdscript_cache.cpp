@@ -441,6 +441,8 @@ Error GDScriptCache::_compile_dependency(const String &p_path) {
 			ResourceLoader::_load_complete(*load_token.ptr(), &err);
 			if (err == ERR_BUSY) {
 				// A cyclic dependency. The script is being compiled further out, or by a load that waits for the current one.
+				// Asked for so that the loader knows, and doesn't call the current one complete before.
+				ResourceLoader::get_unfinished_script(p_path);
 				return OK;
 			}
 		}

@@ -148,8 +148,7 @@ Error ResourceLoaderText::_parse_ext_resource(VariantParser::Stream *p_stream, R
 		if (load_token.is_valid()) { // If not valid, it's OK since then we know this load accepts broken dependencies.
 			Ref<Resource> res = ResourceLoader::_load_complete(*load_token.ptr(), &err);
 			if (err == ERR_BUSY) {
-				// Nodes only store their script here, while a resource needs it compiled already.
-				res = ResourceLoader::get_unfinished_script(path, !parsing_nodes);
+				res = ResourceLoader::get_unfinished_script(path);
 				if (res.is_valid()) {
 					err = OK;
 				}
@@ -626,6 +625,7 @@ Error ResourceLoaderText::load() {
 		}
 
 		Dictionary missing_resource_properties;
+		ResourceLoader::PostponedProperties postponed_properties;
 
 		while (true) {
 			String assign;
@@ -676,7 +676,7 @@ Error ResourceLoaderText::load() {
 					}
 
 					if (set_valid) {
-						res->set(assign, value);
+						ResourceLoader::set_or_postpone_property(*res, assign, value, postponed_properties);
 					}
 				}
 				//it's assignment
@@ -697,6 +697,8 @@ Error ResourceLoaderText::load() {
 		if (!missing_resource_properties.is_empty()) {
 			res->set_meta(META_MISSING_RESOURCES, missing_resource_properties);
 		}
+
+		ResourceLoader::set_postponed_properties(res, postponed_properties);
 	}
 
 	while (true) {
@@ -754,6 +756,7 @@ Error ResourceLoaderText::load() {
 		}
 
 		Dictionary missing_resource_properties;
+		ResourceLoader::PostponedProperties postponed_properties;
 
 		while (true) {
 			String assign;
@@ -819,7 +822,7 @@ Error ResourceLoaderText::load() {
 				}
 
 				if (set_valid) {
-					resource->set(assign, value);
+					ResourceLoader::set_or_postpone_property(*resource, assign, value, postponed_properties);
 				}
 				//it's assignment
 			} else if (!next_tag.name.is_empty()) {
@@ -845,6 +848,8 @@ Error ResourceLoaderText::load() {
 			resource->set_meta(META_MISSING_RESOURCES, missing_resource_properties);
 		}
 
+		ResourceLoader::set_postponed_properties(resource, postponed_properties);
+
 		error = OK;
 
 		return error;
@@ -860,7 +865,6 @@ Error ResourceLoaderText::load() {
 			return error;
 		}
 
-		parsing_nodes = true;
 		Ref<PackedScene> packed_scene = _parse_node_tag(rp);
 
 		if (packed_scene.is_null()) {

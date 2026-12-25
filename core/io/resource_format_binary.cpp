@@ -432,8 +432,7 @@ Error ResourceLoaderBinary::parse_variant(Variant &r_v) {
 							Error err;
 							Ref<Resource> res = ResourceLoader::_load_complete(*load_token.ptr(), &err);
 							if (err == ERR_BUSY) {
-								// The nodes of a scene only store their script, while a resource needs its own compiled already.
-								res = ResourceLoader::get_unfinished_script(external_resources[erindex].path, parsing_script_property);
+								res = ResourceLoader::get_unfinished_script(external_resources[erindex].path);
 							}
 							if (res.is_null()) {
 								if (!ResourceLoader::is_cleaning_tasks()) {
@@ -762,6 +761,7 @@ Error ResourceLoaderBinary::load() {
 		//set properties
 
 		Dictionary missing_resource_properties;
+		ResourceLoader::PostponedProperties postponed_properties;
 
 		for (int j = 0; j < pc; j++) {
 			StringName name = _get_string();
@@ -773,7 +773,6 @@ Error ResourceLoaderBinary::load() {
 
 			Variant value;
 
-			parsing_script_property = name == CoreStringName(script);
 			error = parse_variant(value);
 			if (error) {
 				return error;
@@ -817,7 +816,7 @@ Error ResourceLoaderBinary::load() {
 			}
 
 			if (set_valid) {
-				res->set(name, value);
+				ResourceLoader::set_or_postpone_property(*res, name, value, postponed_properties);
 			}
 		}
 
@@ -828,6 +827,8 @@ Error ResourceLoaderBinary::load() {
 		if (!missing_resource_properties.is_empty()) {
 			res->set_meta(META_MISSING_RESOURCES, missing_resource_properties);
 		}
+
+		ResourceLoader::set_postponed_properties(res, postponed_properties);
 
 #ifdef TOOLS_ENABLED
 		res->set_edited(false);

@@ -67,7 +67,6 @@ class ResourceLoaderBinary {
 	bool using_uids = false;
 	String script_class;
 	bool use_sub_threads = false;
-	bool parsing_script_property = false;
 	float *progress = nullptr;
 	Vector<ExtResource> external_resources;
 

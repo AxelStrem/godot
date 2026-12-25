@@ -85,7 +85,6 @@ private:
 	ResourceFormatLoader::CacheMode cache_mode_for_external = ResourceFormatLoader::CACHE_MODE_REUSE;
 
 	bool use_sub_threads = false;
-	bool parsing_nodes = false;
 	float *progress = nullptr;
 
 	mutable int lines = 0;

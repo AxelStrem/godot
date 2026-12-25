@@ -386,6 +386,67 @@ void ResourceLoader::_remove_all_load_waits(const ThreadLoadTask *p_load_task) {
 	}
 }
 
+// The current load was given the dependency, which may be unfinished itself or have been given something that is.
+void ResourceLoader::_add_incomplete_load(const String &p_dependency) {
+	if (curr_load_task && (unfinished_loads.has(p_dependency) || incomplete_loads.has(p_dependency))) {
+		incomplete_loads[curr_load_task->local_path].insert(p_dependency);
+	}
+}
+
+bool ResourceLoader::_is_incomplete_load(const String &p_local_path) {
+	if (unfinished_loads.is_empty()) {
+		return false;
+	}
+	LocalVector<String> reached;
+	reached.push_back(p_local_path);
+	for (uint32_t i = 0; i < reached.size(); i++) {
+		if (unfinished_loads.has(reached[i])) {
+			return true;
+		}
+		HashMap<String, HashSet<String>>::ConstIterator E = incomplete_loads.find(reached[i]);
+		if (E) {
+			for (const String &dependency : E->value) {
+				if (!reached.has(dependency)) {
+					reached.push_back(dependency);
+				}
+			}
+		}
+	}
+	return false;
+}
+
+// A load, or a task the pool runs on top of one, may be what the unfinished one needs to go on.
+bool ResourceLoader::_can_wait_until_complete() {
+	return !curr_load_task && load_nesting == 0 && WorkerThreadPool::get_singleton()->get_caller_task_id() == WorkerThreadPool::INVALID_TASK_ID;
+}
+
+// For users, who must not get a resource that lacks something, such as a scene whose script is still being compiled.
+void ResourceLoader::_wait_until_complete(const String &p_local_path) {
+	if (!_can_wait_until_complete()) {
+		return;
+	}
+	{
+		MutexLock thread_load_lock(thread_load_mutex);
+		if (!_is_incomplete_load(p_local_path)) {
+			return;
+		}
+	}
+
+	WorkerThreadPool::unlock_allowed_mutexes();
+	while (true) {
+		if (Thread::is_main_thread()) {
+			_ensure_load_progress();
+		}
+		OS::get_singleton()->delay_usec(1000);
+
+		MutexLock thread_load_lock(thread_load_mutex);
+		if (cleaning_tasks || !_is_incomplete_load(p_local_path)) {
+			break;
+		}
+	}
+	WorkerThreadPool::relock_allowed_mutexes();
+}
+
 // What the worker pool runs for a load. Another thread may have done the load by then, and the
 // load tasks may even have been cleared, so the pointer is only good if it is still registered.
 void ResourceLoader::_run_queued_load_task(void *p_userdata) {
@@ -648,6 +709,11 @@ void ResourceLoader::_run_load_task(void *p_userdata) {
 	}
 	// --
 
+	{
+		MutexLock thread_load_lock(thread_load_mutex);
+		load_task.runs++;
+	}
+
 	bool xl_remapped = false;
 	const String &remapped_path = _path_remap(load_task.local_path, &xl_remapped);
 
@@ -736,6 +802,24 @@ void ResourceLoader::_run_load_task(void *p_userdata) {
 
 	thread_load_mutex.lock();
 
+	// The script is compiled now, or never will be, so complete the resources that were given it before.
+	while (load_task.runs == 1 && !load_task.postponed_properties.is_empty()) {
+		LocalVector<Pair<Ref<Resource>, PostponedProperties>> postponed_properties;
+		SWAP(postponed_properties, load_task.postponed_properties);
+		const bool skip = cleaning_tasks;
+		thread_load_mutex.unlock();
+		if (!skip) {
+			for (const Pair<Ref<Resource>, PostponedProperties> &E : postponed_properties) {
+				for (const Pair<StringName, Variant> &property : E.second) {
+					_set_postponed_property(*E.first, property.first, property.second);
+				}
+			}
+		}
+		postponed_properties.clear(); // May free resources, so not with the mutex held.
+		thread_load_mutex.lock();
+	}
+	load_task.runs--;
+
 	SWAP(ref_override, load_task.ref_override);
 	_remove_all_load_waits(&load_task);
 
@@ -745,6 +829,19 @@ void ResourceLoader::_run_load_task(void *p_userdata) {
 		load_task.error = load_err;
 	}
 	load_task.progress = 1.0; // It was fully loaded at this point, so force progress to 1.0.
+
+	if (!load_task.load_token->task_if_unregistered) {
+		if (load_task.runs == 0) {
+			unfinished_loads.erase(load_task.local_path);
+			if (unfinished_loads.is_empty()) {
+				incomplete_loads.clear();
+			}
+		} else {
+			// An earlier run can't go on before this one returns, but still has to compile the script, or to fill
+			// the binary resource, which was in the cache already and is the one used.
+			unfinished_loads.insert(load_task.local_path);
+		}
+	}
 
 	if (cleaning_tasks) {
 		// If we are cleaning don't wake up yielders here.
@@ -852,6 +949,7 @@ Ref<Resource> ResourceLoader::load(const String &p_path, const String &p_type_hi
 	}
 
 	Ref<Resource> res = _load_complete(*load_token.ptr(), r_error);
+	_wait_until_complete(load_token->local_path);
 	return res;
 }
 
@@ -1059,6 +1157,10 @@ ResourceLoader::ThreadLoadStatus ResourceLoader::load_threaded_get_status(const 
 			*r_progress = _dependency_get_progress(local_path);
 		}
 
+		if (status == THREAD_LOAD_LOADED && _can_wait_until_complete() && _is_incomplete_load(local_path)) {
+			status = THREAD_LOAD_IN_PROGRESS;
+		}
+
 		// Support userland polling in a loop on the main thread.
 		if (Thread::is_main_thread() && status == THREAD_LOAD_IN_PROGRESS) {
 			uint64_t frame = Engine::get_singleton()->get_process_frames();
@@ -1083,6 +1185,7 @@ Ref<Resource> ResourceLoader::load_threaded_get(const String &p_path, Error *r_e
 	}
 
 	Ref<Resource> res;
+	String local_path;
 	{
 		MutexLock thread_load_lock(thread_load_mutex);
 
@@ -1096,6 +1199,7 @@ Ref<Resource> ResourceLoader::load_threaded_get(const String &p_path, Error *r_e
 
 		LoadToken *load_token = user_load_tokens[p_path];
 		DEV_ASSERT(load_token->user_rc >= 1);
+		local_path = load_token->local_path;
 
 		// Support userland requesting on the main thread before the load is reported to be complete.
 		if (Thread::is_main_thread() && !load_token->local_path.is_empty()) {
@@ -1144,6 +1248,8 @@ Ref<Resource> ResourceLoader::load_threaded_get(const String &p_path, Error *r_e
 	}
 
 	print_lt("GET: user load tokens: " + itos(user_load_tokens.size()));
+
+	_wait_until_complete(local_path);
 
 	return res;
 }
@@ -1279,6 +1385,7 @@ Ref<Resource> ResourceLoader::_load_complete_inner(LoadToken &p_load_token, Erro
 	if (r_error) {
 		*r_error = load_task_ptr->error;
 	}
+	_add_incomplete_load(load_task_ptr->local_path);
 
 	if (resource.is_valid()) {
 		if (load_task_ptr->parent_task) {
@@ -1427,6 +1534,10 @@ Ref<Resource> ResourceLoader::ensure_resource_ref_override_for_outer_load(const 
 				if (load_task.ref_override.is_null()) {
 					load_task.ref_override = placeholder;
 				}
+				if (load_task.runs > 0) {
+					unfinished_loads.insert(local_path);
+					_add_incomplete_load(local_path);
+				}
 				return load_task.ref_override;
 			}
 			if (load_task.resource.is_valid()) {
@@ -1470,9 +1581,10 @@ Ref<Resource> ResourceLoader::claim_resource_ref_override(const String &p_path, 
 }
 
 // For a load that was refused a script with ERR_BUSY, because the script is waiting for it.
-// The script may not be compiled yet, which is only fine for those who just store the reference.
+// The script may not be compiled yet, which is fine for those who just store the reference. A resource that has it
+// as its own script gets that later, see set_or_postpone_property().
 // It may also be compiled, and still be waiting for the scripts it depends on.
-Ref<Resource> ResourceLoader::get_unfinished_script(const String &p_path, bool p_only_compiled) {
+Ref<Resource> ResourceLoader::get_unfinished_script(const String &p_path) {
 	const String local_path = _validate_local_path(p_path);
 	Ref<Resource> res;
 	{
@@ -1481,10 +1593,78 @@ Ref<Resource> ResourceLoader::get_unfinished_script(const String &p_path, bool p
 		if (E) {
 			// It may have finished in the meantime, if it ran twice.
 			res = E->value.status == THREAD_LOAD_IN_PROGRESS ? E->value.ref_override : E->value.resource;
+			if (E->value.runs > 0) {
+				unfinished_loads.insert(local_path);
+			}
+			_add_incomplete_load(local_path);
 		}
 	}
-	const Script *script = Object::cast_to<Script>(res.ptr());
-	return script && (!p_only_compiled || script->is_script_valid()) ? res : Ref<Resource>();
+	return Object::cast_to<Script>(res.ptr()) ? res : Ref<Resource>();
+}
+
+// For format loaders. A resource can only make its script instance once the script is compiled, and would lose the values
+// for it otherwise. From such a script on, what the resource doesn't take by itself is collected instead.
+void ResourceLoader::set_or_postpone_property(Resource *p_resource, const StringName &p_name, const Variant &p_value, PostponedProperties &r_postponed) {
+	if (r_postponed.is_empty()) {
+		const Script *script = p_name == CoreStringName(script) ? Object::cast_to<Script>(p_value) : nullptr;
+		if (!script || script->is_script_valid()) {
+			p_resource->set(p_name, p_value);
+			return;
+		}
+	} else {
+		bool valid = false;
+		p_resource->set(p_name, p_value, &valid);
+		if (valid) {
+			return;
+		}
+	}
+	r_postponed.push_back({ p_name, p_value });
+}
+
+void ResourceLoader::set_postponed_properties(const Ref<Resource> &p_resource, PostponedProperties &p_postponed) {
+	if (p_postponed.is_empty()) {
+		return;
+	}
+
+	const Script *script = Object::cast_to<Script>(p_postponed[0].second);
+	{
+		MutexLock thread_load_lock(thread_load_mutex);
+		HashMap<String, ThreadLoadTask>::Iterator E = thread_load_tasks.find(script->get_path());
+		if (E && E->value.runs > 0) {
+			// The run that compiles the script does it when it ends.
+			E->value.postponed_properties.push_back({ p_resource, p_postponed });
+			return;
+		}
+	}
+
+	// The script was compiled in the meantime, or has failed to.
+	for (const Pair<StringName, Variant> &property : p_postponed) {
+		_set_postponed_property(*p_resource, property.first, property.second);
+	}
+}
+
+void ResourceLoader::_set_postponed_property(Resource *p_resource, const StringName &p_name, Variant p_value) {
+	// As the format loaders do, which could not know the types before the resource had its script.
+	if (p_value.get_type() == Variant::ARRAY) {
+		const Array set_array = p_value;
+		const Variant get_value = p_resource->get(p_name);
+		if (get_value.get_type() == Variant::ARRAY) {
+			const Array get_array = get_value;
+			if (!set_array.is_same_typed(get_array)) {
+				p_value = Array(set_array, get_array.get_element_type());
+			}
+		}
+	} else if (p_value.get_type() == Variant::DICTIONARY) {
+		const Dictionary set_dict = p_value;
+		const Variant get_value = p_resource->get(p_name);
+		if (get_value.get_type() == Variant::DICTIONARY) {
+			const Dictionary get_dict = get_value;
+			if (!set_dict.is_same_typed(get_dict)) {
+				p_value = Dictionary(set_dict, get_dict.get_key_type(), get_dict.get_value_type());
+			}
+		}
+	}
+	p_resource->set(p_name, p_value);
 }
 
 bool ResourceLoader::exists(const String &p_path, const String &p_type_hint) {
@@ -1833,7 +2013,7 @@ void ResourceLoader::clear_thread_load_tasks() {
 
 	while (true) {
 		// A load task may still be in use by a pool task or by a waiting thread after the load has finished.
-		bool none_running = load_tasks_in_use == 0;
+		bool none_running = load_tasks_in_use == 0 && unfinished_loads.is_empty();
 		for (int tid : yielders) {
 			WorkerThreadPool::get_singleton()->notify_yield_over(tid);
 		}
@@ -2049,6 +2229,9 @@ uint32_t ResourceLoader::load_tasks_in_use = 0;
 
 bool ResourceLoader::cleaning_tasks = false;
 bool ResourceLoader::exiting = false;
+
+HashSet<String> ResourceLoader::unfinished_loads;
+HashMap<String, HashSet<String>> ResourceLoader::incomplete_loads;
 
 HashMap<String, ResourceLoader::LoadToken *> ResourceLoader::user_load_tokens;
 
