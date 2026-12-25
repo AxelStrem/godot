@@ -194,9 +194,6 @@ private:
 		// can clear it and restore it afterwards. Null for plain mutexes.
 		uint32_t *lock_count = nullptr;
 		uint32_t saved_lock_count = 0;
-		// Set while the lock is released so this thread can run an unrelated task.
-		// Nested waits must leave such a lock alone; only the release site restores it.
-		bool released_for_task = false;
 	};
 	static thread_local UnlockableLocks unlockable_locks[MAX_UNLOCKABLE_LOCKS];
 #endif
@@ -235,8 +232,6 @@ private:
 
 	void _lock_unlockable_mutexes();
 	void _unlock_unlockable_mutexes();
-	void _release_unlockable_mutexes_for_task();
-	void _reacquire_unlockable_mutexes_after_task();
 
 protected:
 	static void _bind_methods();
