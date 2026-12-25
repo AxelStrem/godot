@@ -470,6 +470,11 @@ void ResourceLoader::_run_load_task(void *p_userdata) {
 		// 2) There's a race between multiple threads in _load_complete_inner
 		//    and more than one thread thought they had to restart
 
+		// Threads outside the pool never yield, which is what lets go of the script lock for the others.
+		if (thread_index == -1) {
+			WorkerThreadPool::unlock_allowed_mutexes();
+		}
+
 		ThreadLoadStatus status;
 		LocalVector<int> chain;
 
@@ -599,6 +604,10 @@ void ResourceLoader::_run_load_task(void *p_userdata) {
 					thread_waiting_on.erase(thread_index);
 				}
 			}
+		}
+
+		if (thread_index == -1) {
+			WorkerThreadPool::relock_allowed_mutexes();
 		}
 
 		if (cleaning_tasks) {
@@ -1231,10 +1240,16 @@ Ref<Resource> ResourceLoader::_load_complete_inner(LoadToken &p_load_token, Erro
 			}
 			load_task.awaiters_count++;
 			load_tasks_in_use++;
+			// The thread in charge may need a lock held here, such as the one of the script cache.
+			WorkerThreadPool::unlock_allowed_mutexes();
 			do {
 				load_task.cond_var->wait(p_thread_load_lock);
 				DEV_ASSERT((p_load_token.task_if_unregistered || thread_load_tasks.has(p_load_token.local_path)) && p_load_token.get_reference_count());
 			} while (load_task.need_wait);
+			// Never relock while holding the loader's own mutex, as others lock the two in the opposite order.
+			p_thread_load_lock.temp_unlock();
+			WorkerThreadPool::relock_allowed_mutexes();
+			p_thread_load_lock.temp_relock();
 			load_tasks_in_use--;
 			load_task.awaiters_count--;
 			if (load_task.awaiters_count == 0) {

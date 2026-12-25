@@ -295,6 +295,10 @@ public:
 	static void thread_exit_unlock_allowance_zone(uint32_t p_zone_id) {}
 #endif
 
+	// For waits outside the pool's own, on something that may need the mutexes in the caller's unlock allowance zones.
+	static void unlock_allowed_mutexes() { singleton->_unlock_unlockable_mutexes(); }
+	static void relock_allowed_mutexes() { singleton->_lock_unlockable_mutexes(); }
+
 	void init(int p_thread_count = -1, float p_low_priority_task_ratio = 0.3);
 	void exit_languages_threads();
 	void finish();
