@@ -111,6 +111,8 @@ class GDScriptCache {
 	friend class GDScriptInstance;
 	friend class GDScriptTests::TestGDScriptCacheAccessor;
 
+	static Error _compile_dependency(const String &p_path);
+
 	static GDScriptCache *singleton;
 
 	bool cleared = false;

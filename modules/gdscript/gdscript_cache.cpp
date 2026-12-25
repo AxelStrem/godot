@@ -461,6 +461,9 @@ Ref<GDScript> GDScriptCache::get_full_script(const String &p_path, Error &r_erro
 		uint32_t allowance_id = WorkerThreadPool::thread_enter_unlock_allowance_zone(singleton->mutex);
 		r_error = script->reload(true);
 		WorkerThreadPool::thread_exit_unlock_allowance_zone(allowance_id);
+		if (r_error != OK) {
+			script->reload_error = r_error;
+		}
 	}
 
 finish:
@@ -490,27 +493,65 @@ Ref<GDScript> GDScriptCache::get_cached_script(const String &p_path) {
 	return Ref<GDScript>();
 }
 
-Error GDScriptCache::finish_compiling(const String &p_owner) {
-	MutexLock lock(singleton->mutex);
-
-	// Mark this as compiled.
-	Ref<GDScript> script = get_cached_script(p_owner);
-	singleton->full_gdscript_cache[p_owner] = script;
-	singleton->shallow_gdscript_cache.erase(p_owner);
-
-	HashSet<String> depends(singleton->dependencies[p_owner]);
+// Compiles a script another one depends on, through the resource loader. That way it has a load others can wait for,
+// instead of being given the unfinished script.
+Error GDScriptCache::_compile_dependency(const String &p_path) {
+	{
+		MutexLock lock(singleton->mutex);
+		HashMap<String, Ref<GDScript>>::ConstIterator E = singleton->full_gdscript_cache.find(p_path);
+		if (E && (E->value.is_null() || !E->value->reloading)) {
+			return OK; // Done already. If it failed, that has been reported.
+		}
+	}
 
 	Error err = OK;
+	if (!p_path.contains("::") && ResourceLoader::exists(p_path, "GDScript")) {
+		// Not `ResourceLoader::load()`, as that may hand the script to another thread, which would need the lock held here.
+		Ref<ResourceLoader::LoadToken> load_token = ResourceLoader::_load_start(p_path, "GDScript", ResourceLoader::LOAD_THREAD_FROM_CURRENT, ResourceFormatLoader::CACHE_MODE_REUSE, false, true);
+		if (load_token.is_valid()) {
+			ResourceLoader::_load_complete(*load_token.ptr(), &err);
+			if (err == ERR_BUSY) {
+				// A cyclic dependency. The script is being compiled further out, or by a load that waits for the current one.
+				return OK;
+			}
+		}
+	}
+
+	// Usually done by now. Otherwise, this compiles the script or tells what is wrong with it.
+	Ref<GDScript> script = get_full_script(p_path, err);
+	if (err == OK && script.is_valid()) {
+		// The loader doesn't tell about compile errors.
+		MutexLock lock(singleton->mutex);
+		err = script->reload_error;
+	}
+	return err;
+}
+
+Error GDScriptCache::finish_compiling(const String &p_owner) {
+	HashSet<String> depends;
+	{
+		MutexLock lock(singleton->mutex);
+
+		// Mark this as compiled.
+		Ref<GDScript> script = get_cached_script(p_owner);
+		singleton->full_gdscript_cache[p_owner] = script;
+		singleton->shallow_gdscript_cache.erase(p_owner);
+
+		depends = singleton->dependencies[p_owner];
+	}
+
+	// Not with the lock held, as this may wait for another thread that needs it.
+	Error err = OK;
 	for (const String &E : depends) {
-		Error this_err = OK;
 		// No need to save the script. We assume it's already referenced in the owner.
-		get_full_script(E, this_err);
+		Error this_err = _compile_dependency(E);
 
 		if (this_err != OK) {
 			err = this_err;
 		}
 	}
 
+	MutexLock lock(singleton->mutex);
 	singleton->dependencies.erase(p_owner);
 
 	return err;

@@ -735,6 +735,7 @@ Error GDScript::reload(bool p_keep_state) {
 		return OK;
 	}
 	reloading = true;
+	reload_error = OK;
 
 	// Has to outlive the parser below, which refers to those of the scripts it depends on.
 	GDScriptCache::AnalysisSession analysis_session;

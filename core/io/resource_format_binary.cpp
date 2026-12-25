@@ -431,9 +431,9 @@ Error ResourceLoaderBinary::parse_variant(Variant &r_v) {
 						if (load_token.is_valid()) { // If not valid, it's OK since then we know this load accepts broken dependencies.
 							Error err;
 							Ref<Resource> res = ResourceLoader::_load_complete(*load_token.ptr(), &err);
-							if (err == ERR_BUSY && !parsing_script_property) {
-								// The nodes of a scene only store their script, while a resource would need its own compiled already.
-								res = ResourceLoader::get_unfinished_script(external_resources[erindex].path);
+							if (err == ERR_BUSY) {
+								// The nodes of a scene only store their script, while a resource needs its own compiled already.
+								res = ResourceLoader::get_unfinished_script(external_resources[erindex].path, parsing_script_property);
 							}
 							if (res.is_null()) {
 								if (!ResourceLoader::is_cleaning_tasks()) {

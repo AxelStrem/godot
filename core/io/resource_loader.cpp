@@ -470,6 +470,11 @@ void ResourceLoader::_run_load_task(void *p_userdata) {
 		// 2) There's a race between multiple threads in _load_complete_inner
 		//    and more than one thread thought they had to restart
 
+		// Threads outside the pool never yield, which is what lets go of the script lock for the others.
+		if (thread_index == -1) {
+			WorkerThreadPool::unlock_allowed_mutexes();
+		}
+
 		ThreadLoadStatus status;
 		LocalVector<int> chain;
 
@@ -610,6 +615,11 @@ void ResourceLoader::_run_load_task(void *p_userdata) {
 				status = load_task.status;
 				thread_load_mutex.unlock();
 			} else if (wait) {
+				// The load may need the script lock this thread holds, so never sleep with it.
+				// Threads outside the pool have let go of it for the whole wait already.
+				if (thread_index != -1) {
+					WorkerThreadPool::unlock_allowed_mutexes();
+				}
 				// Forward progress is being made, just wait for task completion.
 				// If we are not currently blocked more dependencies might block later,
 				// so we cannot yield or wait on a task.
@@ -618,6 +628,9 @@ void ResourceLoader::_run_load_task(void *p_userdata) {
 				// yield.
 				polls_without_yield++;
 				OS::get_singleton()->delay_usec(1000);
+				if (thread_index != -1) {
+					WorkerThreadPool::relock_allowed_mutexes();
+				}
 			}
 		} while (wait && status == THREAD_LOAD_IN_PROGRESS && !cleaning_tasks);
 
@@ -634,6 +647,10 @@ void ResourceLoader::_run_load_task(void *p_userdata) {
 					thread_waiting_on.erase(thread_index);
 				}
 			}
+		}
+
+		if (thread_index == -1) {
+			WorkerThreadPool::relock_allowed_mutexes();
 		}
 
 		if (cleaning_tasks) {
@@ -1266,10 +1283,16 @@ Ref<Resource> ResourceLoader::_load_complete_inner(LoadToken &p_load_token, Erro
 			}
 			load_task.awaiters_count++;
 			load_tasks_in_use++;
+			// The thread in charge may need a lock held here, such as the one of the script cache.
+			WorkerThreadPool::unlock_allowed_mutexes();
 			do {
 				load_task.cond_var->wait(p_thread_load_lock);
 				DEV_ASSERT((p_load_token.task_if_unregistered || thread_load_tasks.has(p_load_token.local_path)) && p_load_token.get_reference_count());
 			} while (load_task.need_wait);
+			// Never relock while holding the loader's own mutex, as others lock the two in the opposite order.
+			p_thread_load_lock.temp_unlock();
+			WorkerThreadPool::relock_allowed_mutexes();
+			p_thread_load_lock.temp_relock();
 			load_tasks_in_use--;
 			load_task.awaiters_count--;
 			if (load_task.awaiters_count == 0) {
@@ -1482,8 +1505,9 @@ Ref<Resource> ResourceLoader::claim_resource_ref_override(const String &p_path, 
 }
 
 // For a load that was refused a script with ERR_BUSY, because the script is waiting for it.
-// The script may not be compiled yet, so this is only for those who just store the reference.
-Ref<Resource> ResourceLoader::get_unfinished_script(const String &p_path) {
+// The script may not be compiled yet, which is only fine for those who just store the reference.
+// It may also be compiled, and still be waiting for the scripts it depends on.
+Ref<Resource> ResourceLoader::get_unfinished_script(const String &p_path, bool p_only_compiled) {
 	const String local_path = _validate_local_path(p_path);
 	Ref<Resource> res;
 	{
@@ -1494,7 +1518,8 @@ Ref<Resource> ResourceLoader::get_unfinished_script(const String &p_path) {
 			res = E->value.status == THREAD_LOAD_IN_PROGRESS ? E->value.ref_override : E->value.resource;
 		}
 	}
-	return Object::cast_to<Script>(res.ptr()) ? res : Ref<Resource>();
+	const Script *script = Object::cast_to<Script>(res.ptr());
+	return script && (!p_only_compiled || script->is_script_valid()) ? res : Ref<Resource>();
 }
 
 bool ResourceLoader::exists(const String &p_path, const String &p_type_hint) {

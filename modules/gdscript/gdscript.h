@@ -59,6 +59,7 @@ class GDScript : public Script {
 	bool tool = false;
 	bool valid = false;
 	bool reloading = false;
+	Error reload_error = OK; // Of the last reload by the cache, for those who only see the script afterwards.
 	bool _is_abstract = false;
 
 	struct MemberInfo {
@@ -84,6 +85,7 @@ class GDScript : public Script {
 	friend class GDScriptLambdaCallable;
 	friend class GDScriptLambdaSelfCallable;
 	friend class GDScriptLanguage;
+	friend class GDScriptCache;
 	friend struct GDScriptUtilityFunctionsDefinitions;
 
 	Ref<GDScriptNativeClass> native;

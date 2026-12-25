@@ -334,7 +334,7 @@ public:
 	static Ref<Resource> ensure_resource_ref_override_for_outer_load(const String &p_path, const String &p_res_type);
 	static Ref<Resource> get_resource_ref_override(const String &p_path);
 	static Ref<Resource> claim_resource_ref_override(const String &p_path, const Ref<Resource> &p_resource);
-	static Ref<Resource> get_unfinished_script(const String &p_path);
+	static Ref<Resource> get_unfinished_script(const String &p_path, bool p_only_compiled);
 
 	static bool is_cleaning_tasks();
 
