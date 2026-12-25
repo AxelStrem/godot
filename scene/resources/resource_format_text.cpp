@@ -147,6 +147,13 @@ Error ResourceLoaderText::_parse_ext_resource(VariantParser::Stream *p_stream, R
 
 		if (load_token.is_valid()) { // If not valid, it's OK since then we know this load accepts broken dependencies.
 			Ref<Resource> res = ResourceLoader::_load_complete(*load_token.ptr(), &err);
+			if (err == ERR_BUSY && parsing_nodes) {
+				// Nodes only store their script here, while a resource would need it compiled already.
+				res = ResourceLoader::get_unfinished_script(path);
+				if (res.is_valid()) {
+					err = OK;
+				}
+			}
 			if (res.is_null()) {
 				if (!ResourceLoader::is_cleaning_tasks()) {
 					if (ResourceLoader::get_abort_on_missing_resources()) {
@@ -871,6 +878,7 @@ Error ResourceLoaderText::load() {
 			return error;
 		}
 
+		parsing_nodes = true;
 		Ref<PackedScene> packed_scene = _parse_node_tag(rp);
 
 		if (packed_scene.is_null()) {
