@@ -176,6 +176,7 @@ private:
 
 	static void _thread_function(void *p_user);
 
+	void _process_group_task(Task *p_task);
 	void _process_task(Task *p_task);
 	void _wait_for_group_task_completion(GroupID p_group, bool p_release_unlockable_mutexes);
 
@@ -269,7 +270,8 @@ public:
 	void wait_for_group_task_completion(GroupID p_group);
 	// For callers holding other locks. Mutexes in an unlock allowance zone stay locked during the wait, because
 	// relocking them afterwards could deadlock with a thread that holds them and wants one of the caller's locks.
-	// The tasks of the group must never need those mutexes.
+	// The tasks of the group must never need those mutexes. The caller may run them itself, as the pool's threads may
+	// all be blocked on a lock it keeps.
 	void wait_for_group_task_completion_keeping_locks(GroupID p_group);
 
 	_FORCE_INLINE_ int get_thread_count() const {
