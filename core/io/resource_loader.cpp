@@ -335,18 +335,34 @@ Ref<Resource> ResourceLoader::_load(const String &p_path, const String &p_origin
 // What the worker pool runs for a load. Another thread may have done the load by then, and the
 // load tasks may even have been cleared, so the pointer is only good if it is still registered.
 void ResourceLoader::_run_queued_load_task(void *p_userdata) {
+	ThreadLoadTask *load_task = (ThreadLoadTask *)p_userdata;
+	LoadToken *load_token = nullptr;
 	{
 		MutexLock thread_load_lock(thread_load_mutex);
-		if (!queued_load_tasks.erase((ThreadLoadTask *)p_userdata)) {
+		if (!queued_load_tasks.erase(load_task)) {
 			return;
 		}
-		running_queued_load_tasks++;
+		load_tasks_in_use++;
+		// Whoever drops the last reference may wait for this pool task with the mutex held,
+		// so keep one until the mutex is not needed here anymore.
+		load_token = load_task->load_token;
+		load_token->reference();
 	}
 
-	_run_load_task(p_userdata);
+	_run_load_task(load_task);
+
+	// Declared before the lock, so that the resources are freed after it is released.
+	Ref<Resource> resource;
+	LocalVector<Ref<Resource>> resource_dependencies;
 
 	MutexLock thread_load_lock(thread_load_mutex);
-	running_queued_load_tasks--;
+	load_tasks_in_use--;
+	if (load_token->unreference()) {
+		SWAP(resource, load_task->resource);
+		SWAP(resource_dependencies, load_task->resource_dependencies);
+		load_task->awaited = true; // This is the pool task that would be awaited.
+		memdelete(load_token); // Frees the load task as well.
+	}
 }
 
 // This implementation must allow re-entrancy for a task that started awaiting in a deeper stack frame.
@@ -813,6 +829,11 @@ Ref<ResourceLoader::LoadToken> ResourceLoader::_load_start(const String &p_path,
 	{
 		MutexLock thread_load_lock(thread_load_mutex);
 
+		if (exiting && (p_thread_mode != LOAD_THREAD_FROM_CURRENT || !Thread::is_main_thread())) {
+			// Nothing would clean up after a load on another thread anymore. The main thread can still load for itself.
+			return Ref<LoadToken>();
+		}
+
 		if (p_for_user) {
 			LoadToken *existing_token = _load_threaded_request_reuse_user_token(p_path);
 			if (existing_token) {
@@ -1114,6 +1135,7 @@ Ref<Resource> ResourceLoader::_load_complete_inner(LoadToken &p_load_token, Erro
 			bool loader_is_wtp = load_task.task_id != 0;
 			if (loader_is_wtp) {
 				// Loading thread is in the worker pool.
+				load_tasks_in_use++;
 				p_thread_load_lock.temp_unlock();
 
 				// The wtp won't let us wait on tasks that are older than us. But ResourceLoader has its own
@@ -1122,6 +1144,7 @@ Ref<Resource> ResourceLoader::_load_complete_inner(LoadToken &p_load_token, Erro
 				_run_load_task(&load_task);
 
 				p_thread_load_lock.temp_relock();
+				load_tasks_in_use--;
 				load_task.awaited = true;
 				// Mark nested loads with the same task id as awaited.
 				for (KeyValue<String, ResourceLoader::ThreadLoadTask> &E : thread_load_tasks) {
@@ -1137,10 +1160,12 @@ Ref<Resource> ResourceLoader::_load_complete_inner(LoadToken &p_load_token, Erro
 					load_task.cond_var = memnew(ConditionVariable);
 				}
 				load_task.awaiters_count++;
+				load_tasks_in_use++;
 				do {
 					load_task.cond_var->wait(p_thread_load_lock);
 					DEV_ASSERT(thread_load_tasks.has(p_load_token.local_path) && p_load_token.get_reference_count());
 				} while (load_task.need_wait);
+				load_tasks_in_use--;
 				load_task.awaiters_count--;
 				if (load_task.awaiters_count == 0) {
 					memdelete(load_task.cond_var);
@@ -1174,34 +1199,31 @@ Ref<Resource> ResourceLoader::_load_complete_inner(LoadToken &p_load_token, Erro
 				}
 				load_task_ptr->connections_propagated = true;
 			}
-		} else {
-			p_thread_load_lock.temp_unlock();
-
+		} else if (Thread::is_main_thread()) {
 			// A leaf task being awaited => Propagate the resource changed connections.
-			if (Thread::is_main_thread()) {
-				// On the main thread it's safe to migrate the connections to the standard signal mechanism.
-				for (const ThreadLoadTask::ResourceChangedConnection &rcc : load_task_ptr->resource_changed_connections) {
-					if (rcc.callable.is_valid()) {
-						rcc.source->connect_changed(rcc.callable, rcc.flags);
-					}
-				}
-			} else {
-				// On non-main threads, we have to queue and call it done when processed.
-				if (!load_task_ptr->resource_changed_connections.is_empty()) {
-					for (const ThreadLoadTask::ResourceChangedConnection &rcc : load_task_ptr->resource_changed_connections) {
-						if (rcc.callable.is_valid()) {
-							MessageQueue::get_main_singleton()->push_callable(callable_mp(rcc.source, &Resource::connect_changed).bind(rcc.callable, rcc.flags));
-						}
-					}
-					if (!import_thread) { // Main thread is blocked by initial resource reimport, do not wait.
-						CoreBind::Semaphore done;
-						MessageQueue::get_main_singleton()->push_callable(callable_mp(&done, &CoreBind::Semaphore::post).bind(1));
-						done.wait();
-					}
+			// On the main thread it's safe to migrate the connections to the standard signal mechanism.
+			p_thread_load_lock.temp_unlock();
+			for (const ThreadLoadTask::ResourceChangedConnection &rcc : load_task_ptr->resource_changed_connections) {
+				if (rcc.callable.is_valid()) {
+					rcc.source->connect_changed(rcc.callable, rcc.flags);
 				}
 			}
-
 			p_thread_load_lock.temp_relock();
+		} else if (!exiting && !load_task_ptr->resource_changed_connections.is_empty()) {
+			// On non-main threads, we have to queue and call it done when processed.
+			// Queue with the mutex held, so it can't happen after the last flush that is sure to come at exit.
+			for (const ThreadLoadTask::ResourceChangedConnection &rcc : load_task_ptr->resource_changed_connections) {
+				if (rcc.callable.is_valid()) {
+					MessageQueue::get_main_singleton()->push_callable(callable_mp(rcc.source, &Resource::connect_changed).bind(rcc.callable, rcc.flags));
+				}
+			}
+			if (!import_thread) { // Main thread is blocked by initial resource reimport, do not wait.
+				CoreBind::Semaphore done;
+				MessageQueue::get_main_singleton()->push_callable(callable_mp(&done, &CoreBind::Semaphore::post).bind(1));
+				p_thread_load_lock.temp_unlock();
+				done.wait(); // The load task may be gone after this.
+				p_thread_load_lock.temp_relock();
+			}
 		}
 	}
 
@@ -1644,8 +1666,8 @@ void ResourceLoader::clear_thread_load_tasks() {
 	cleaning_tasks = true;
 
 	while (true) {
-		// A pool task may still use its load task after the load has finished.
-		bool none_running = running_queued_load_tasks == 0;
+		// A load task may still be in use by a pool task or by a waiting thread after the load has finished.
+		bool none_running = load_tasks_in_use == 0;
 		for (int tid : yielders) {
 			WorkerThreadPool::get_singleton()->notify_yield_over(tid);
 		}
@@ -1692,6 +1714,7 @@ void ResourceLoader::clear_thread_load_tasks() {
 	// yielders is already guaranteed to be empty now
 
 	cleaning_tasks = false;
+	exiting = true;
 }
 
 void ResourceLoader::set_load_callback(ResourceLoadedCallback p_callback) {
@@ -1854,9 +1877,10 @@ HashMap<String, ResourceLoader::ThreadLoadTask> ResourceLoader::thread_load_task
 HashMap<int, String> ResourceLoader::thread_waiting_on;
 LocalVector<int> ResourceLoader::yielders;
 HashSet<ResourceLoader::ThreadLoadTask *> ResourceLoader::queued_load_tasks;
-uint32_t ResourceLoader::running_queued_load_tasks = 0;
+uint32_t ResourceLoader::load_tasks_in_use = 0;
 
 bool ResourceLoader::cleaning_tasks = false;
+bool ResourceLoader::exiting = false;
 
 HashMap<String, ResourceLoader::LoadToken *> ResourceLoader::user_load_tokens;
 

@@ -237,8 +237,9 @@ private:
 	static HashMap<int, String> thread_waiting_on;
 	static LocalVector<int> yielders;
 	static HashSet<ThreadLoadTask *> queued_load_tasks; // Those whose pool task has not begun yet.
-	static uint32_t running_queued_load_tasks;
+	static uint32_t load_tasks_in_use; // By threads that may still touch them after the load has finished.
 	static bool cleaning_tasks;
+	static bool exiting; // Set for good once the load tasks have been cleared.
 
 	static HashMap<String, LoadToken *> user_load_tokens;
 
