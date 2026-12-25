@@ -223,6 +223,7 @@ private:
 				connections_propagated(false) {}
 	};
 	static void _run_load_task(void *p_userdata);
+	static void _run_queued_load_task(void *p_userdata);
 
 	static thread_local bool import_thread;
 	static thread_local int load_nesting;
@@ -235,6 +236,8 @@ private:
 	static HashMap<String, ThreadLoadTask> thread_load_tasks;
 	static HashMap<int, String> thread_waiting_on;
 	static LocalVector<int> yielders;
+	static HashSet<ThreadLoadTask *> queued_load_tasks; // Those whose pool task has not begun yet.
+	static uint32_t running_queued_load_tasks;
 	static bool cleaning_tasks;
 
 	static HashMap<String, LoadToken *> user_load_tokens;

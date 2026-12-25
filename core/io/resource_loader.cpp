@@ -332,6 +332,23 @@ Ref<Resource> ResourceLoader::_load(const String &p_path, const String &p_origin
 	ERR_FAIL_V_MSG(Ref<Resource>(), vformat("No loader found for resource: %s (expected type: %s)", p_path, !p_type_hint.is_empty() ? p_type_hint : "unknown"));
 }
 
+// What the worker pool runs for a load. Another thread may have done the load by then, and the
+// load tasks may even have been cleared, so the pointer is only good if it is still registered.
+void ResourceLoader::_run_queued_load_task(void *p_userdata) {
+	{
+		MutexLock thread_load_lock(thread_load_mutex);
+		if (!queued_load_tasks.erase((ThreadLoadTask *)p_userdata)) {
+			return;
+		}
+		running_queued_load_tasks++;
+	}
+
+	_run_load_task(p_userdata);
+
+	MutexLock thread_load_lock(thread_load_mutex);
+	running_queued_load_tasks--;
+}
+
 // This implementation must allow re-entrancy for a task that started awaiting in a deeper stack frame.
 // The load task token must be manually re-referenced before this is called, which includes threaded runs.
 void ResourceLoader::_run_load_task(void *p_userdata) {
@@ -347,7 +364,9 @@ void ResourceLoader::_run_load_task(void *p_userdata) {
 			return;
 		}
 
-		if (load_task.started_load && load_task.thread_index != thread_index) {
+		// A finished load must not run again, even on the thread that did it. One still in progress
+		// on this thread has to, as waiting for it here would never end.
+		if (load_task.started_load && (load_task.thread_index != thread_index || load_task.status != THREAD_LOAD_IN_PROGRESS)) {
 			// If we were already waiting for task completion in a previous
 			// step make sure we don't clobber the old wait.
 			if (thread_waiting_on.has(thread_index)) {
@@ -842,7 +861,8 @@ Ref<ResourceLoader::LoadToken> ResourceLoader::_load_start(const String &p_path,
 				load_task_ptr->thread_id = Thread::get_caller_id();
 			}
 		} else {
-			load_task_ptr->task_id = WorkerThreadPool::get_singleton()->add_native_task(&ResourceLoader::_run_load_task, load_task_ptr);
+			queued_load_tasks.insert(load_task_ptr);
+			load_task_ptr->task_id = WorkerThreadPool::get_singleton()->add_native_task(&ResourceLoader::_run_queued_load_task, load_task_ptr);
 		}
 	} // MutexLock(thread_load_mutex).
 
@@ -1589,7 +1609,8 @@ void ResourceLoader::clear_thread_load_tasks() {
 	cleaning_tasks = true;
 
 	while (true) {
-		bool none_running = true;
+		// A pool task may still use its load task after the load has finished.
+		bool none_running = running_queued_load_tasks == 0;
 		for (int tid : yielders) {
 			WorkerThreadPool::get_singleton()->notify_yield_over(tid);
 		}
@@ -1628,6 +1649,9 @@ void ResourceLoader::clear_thread_load_tasks() {
 		user_token->unreference();
 	}
 
+	// Pool tasks for loads that another thread did may still be queued. Don't wait for them, since
+	// the pool may be busy with tasks that only end later in the shutdown. Make them do nothing instead.
+	queued_load_tasks.clear();
 	thread_load_tasks.clear();
 	thread_waiting_on.clear();
 	// yielders is already guaranteed to be empty now
@@ -1794,6 +1818,8 @@ SafeBinaryMutex<ResourceLoader::BINARY_MUTEX_TAG> ResourceLoader::thread_load_mu
 HashMap<String, ResourceLoader::ThreadLoadTask> ResourceLoader::thread_load_tasks;
 HashMap<int, String> ResourceLoader::thread_waiting_on;
 LocalVector<int> ResourceLoader::yielders;
+HashSet<ResourceLoader::ThreadLoadTask *> ResourceLoader::queued_load_tasks;
+uint32_t ResourceLoader::running_queued_load_tasks = 0;
 
 bool ResourceLoader::cleaning_tasks = false;
 
