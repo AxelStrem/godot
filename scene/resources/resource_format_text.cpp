@@ -194,6 +194,7 @@ Ref<PackedScene> ResourceLoaderText::_parse_node_tag(VariantParser::ResourcePars
 		packed_scene.instantiate();
 		packed_scene = ResourceLoader::claim_resource_ref_override(local_path, packed_scene);
 	}
+	packed_scene->set_script_pending(false); // It gets none here.
 
 	while (true) {
 		if (next_tag.name == "node") {
@@ -616,6 +617,7 @@ Error ResourceLoaderText::load() {
 
 		int_resources[id] = res; // Always assign int resources.
 		if (do_assign) {
+			res->set_script_pending(true); // Before others can find it in the cache.
 			if (cache_mode != ResourceFormatLoader::CACHE_MODE_IGNORE) {
 				res->set_path(path, cache_mode == ResourceFormatLoader::CACHE_MODE_REPLACE);
 			} else {
@@ -698,7 +700,9 @@ Error ResourceLoaderText::load() {
 			res->set_meta(META_MISSING_RESOURCES, missing_resource_properties);
 		}
 
-		ResourceLoader::set_postponed_properties(res, postponed_properties);
+		if (do_assign) {
+			ResourceLoader::set_postponed_properties(res, postponed_properties);
+		}
 	}
 
 	while (true) {
@@ -750,6 +754,7 @@ Error ResourceLoaderText::load() {
 				resource = Ref<Resource>(r);
 			}
 
+			resource->set_script_pending(true); // Before others can get it.
 			if (missing_resource.is_null()) {
 				resource = ResourceLoader::claim_resource_ref_override(local_path, resource);
 			}

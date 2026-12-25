@@ -732,6 +732,7 @@ Error ResourceLoaderBinary::load() {
 				res = Ref<Resource>(r);
 			}
 
+			res->set_script_pending(true); // Before others can get it.
 			if (main && missing_resource.is_null()) {
 				Ref<Resource> claimed = ResourceLoader::claim_resource_ref_override(local_path, res);
 				if (claimed != res) {

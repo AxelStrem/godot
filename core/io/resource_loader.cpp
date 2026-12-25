@@ -808,12 +808,13 @@ void ResourceLoader::_run_load_task(void *p_userdata) {
 		SWAP(postponed_properties, load_task.postponed_properties);
 		const bool skip = cleaning_tasks;
 		thread_load_mutex.unlock();
-		if (!skip) {
-			for (const Pair<Ref<Resource>, PostponedProperties> &E : postponed_properties) {
+		for (const Pair<Ref<Resource>, PostponedProperties> &E : postponed_properties) {
+			if (!skip) {
 				for (const Pair<StringName, Variant> &property : E.second) {
 					_set_postponed_property(*E.first, property.first, property.second);
 				}
 			}
+			E.first->set_script_pending(false);
 		}
 		postponed_properties.clear(); // May free resources, so not with the mutex held.
 		thread_load_mutex.lock();
@@ -1524,6 +1525,7 @@ Ref<Resource> ResourceLoader::ensure_resource_ref_override_for_outer_load(const 
 		memdelete(obj);
 		ERR_FAIL_V(Ref<Resource>());
 	}
+	placeholder->set_script_pending(true);
 
 	{
 		MutexLock thread_load_lock(thread_load_mutex);
@@ -1623,6 +1625,7 @@ void ResourceLoader::set_or_postpone_property(Resource *p_resource, const String
 
 void ResourceLoader::set_postponed_properties(const Ref<Resource> &p_resource, PostponedProperties &p_postponed) {
 	if (p_postponed.is_empty()) {
+		p_resource->set_script_pending(false);
 		return;
 	}
 
@@ -1641,6 +1644,7 @@ void ResourceLoader::set_postponed_properties(const Ref<Resource> &p_resource, P
 	for (const Pair<StringName, Variant> &property : p_postponed) {
 		_set_postponed_property(*p_resource, property.first, property.second);
 	}
+	p_resource->set_script_pending(false);
 }
 
 void ResourceLoader::_set_postponed_property(Resource *p_resource, const StringName &p_name, Variant p_value) {

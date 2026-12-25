@@ -44,6 +44,8 @@ class GDScriptInstance;
 class GDScript;
 
 class GDScriptDataType {
+	bool _has_script_type(const Object *p_object) const;
+
 public:
 	Vector<GDScriptDataType> container_element_types;
 
