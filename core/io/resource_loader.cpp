@@ -1144,8 +1144,10 @@ Ref<Resource> ResourceLoader::_load_complete_inner(LoadToken &p_load_token, Erro
 				}
 				load_task_ptr->connections_propagated = true;
 			}
-		} else if (!exiting || Thread::is_main_thread()) {
-			// A leaf task being awaited => Propagate the resource changed connections.
+		}
+		if (!exiting || Thread::is_main_thread()) {
+			// Make the resource changed connections, also if the task has a parent, as other threads
+			// may get this resource before the outer load is done.
 			// Signals are thread-safe, so any thread can migrate them to the standard signal mechanism.
 			// Leaving it to the main thread would deadlock if that is waiting for this one.
 
@@ -1169,15 +1171,19 @@ Ref<Resource> ResourceLoader::_load_complete_inner(LoadToken &p_load_token, Erro
 				static Mutex connect_mutex;
 				MutexLock connect_lock(connect_mutex);
 
-				// This thread may be in the middle of another load, which must not collect these connections.
-				int load_nesting_backup = load_nesting;
-				load_nesting = 0;
 				for (const PendingConnection &pc : pending) {
-					if (pc.source.is_valid() && pc.callable.is_valid()) {
-						pc.source->connect_changed(pc.callable, pc.flags);
+					if (pc.source.is_null() || !pc.callable.is_valid()) {
+						continue;
+					}
+					if (pc.target.is_null() && pc.callable.get_object_id().is_ref_counted()) {
+						continue; // The target is being freed.
+					}
+					// An inner load may have made the connection already. Reference-counted ones must not be counted again.
+					// Besides, connect_changed() would only collect them if this thread is in the middle of another load.
+					if (!pc.source->is_connected(CoreStringName(changed), pc.callable)) {
+						pc.source->connect(CoreStringName(changed), pc.callable, pc.flags);
 					}
 				}
-				load_nesting = load_nesting_backup;
 			}
 			pending.clear(); // May free resources, so not with the mutex held.
 			p_thread_load_lock.temp_relock();
@@ -1221,15 +1227,22 @@ void ResourceLoader::resource_changed_connect(Resource *p_source, const Callable
 void ResourceLoader::resource_changed_disconnect(Resource *p_source, const Callable &p_callable) {
 	print_lt(vformat("%d\t%ud:%s\t" FUNCTION_STR "t%d", Thread::get_caller_id(), p_source->get_instance_id(), p_source->get_class(), p_callable.get_object_id()));
 
-	MutexLock lock(thread_load_mutex);
+	{
+		MutexLock lock(thread_load_mutex);
 
-	for (uint32_t i = 0; i < curr_load_task->resource_changed_connections.size(); ++i) {
-		const ThreadLoadTask::ResourceChangedConnection &rcc = curr_load_task->resource_changed_connections[i];
-		if (unlikely(rcc.source == p_source && rcc.callable == p_callable)) {
-			curr_load_task->resource_dependencies.erase(p_source);
-			curr_load_task->resource_changed_connections.remove_at_unordered(i);
-			return;
+		for (uint32_t i = 0; i < curr_load_task->resource_changed_connections.size(); ++i) {
+			const ThreadLoadTask::ResourceChangedConnection &rcc = curr_load_task->resource_changed_connections[i];
+			if (unlikely(rcc.source == p_source && rcc.callable == p_callable)) {
+				curr_load_task->resource_dependencies.erase(p_source);
+				curr_load_task->resource_changed_connections.remove_at_unordered(i);
+				break;
+			}
 		}
+	}
+
+	// An inner load may have made the connection already.
+	if (p_source->is_connected(CoreStringName(changed), p_callable)) {
+		p_source->disconnect(CoreStringName(changed), p_callable);
 	}
 }
 
