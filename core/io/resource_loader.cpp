@@ -810,6 +810,9 @@ void ResourceLoader::_run_load_task(void *p_userdata) {
 		thread_load_mutex.unlock();
 		for (const Pair<Ref<Resource>, PostponedProperties> &E : postponed_properties) {
 			if (!skip) {
+				if (_store_postponed_properties(E.first, E.second, &load_task)) {
+					continue; // A script this one extends is still being compiled.
+				}
 				for (const Pair<StringName, Variant> &property : E.second) {
 					_set_postponed_property(*E.first, property.first, property.second);
 				}
@@ -1604,12 +1607,25 @@ Ref<Resource> ResourceLoader::get_unfinished_script(const String &p_path) {
 	return Object::cast_to<Script>(res.ptr()) ? res : Ref<Resource>();
 }
 
+// A script is valid before the one it extends is compiled, and an instance made by then would lack the defaults of that one.
+// Only a valid script is asked for its base, as others may be getting theirs.
+static bool _is_script_valid_with_bases(const Script *p_script) {
+	Ref<Script> base;
+	for (const Script *script = p_script; script; script = base.ptr()) {
+		if (!script->is_script_valid()) {
+			return false;
+		}
+		base = script->get_base_script();
+	}
+	return true;
+}
+
 // For format loaders. A resource can only make its script instance once the script is compiled, and would lose the values
 // for it otherwise. From such a script on, what the resource doesn't take by itself is collected instead.
 void ResourceLoader::set_or_postpone_property(Resource *p_resource, const StringName &p_name, const Variant &p_value, PostponedProperties &r_postponed) {
 	if (r_postponed.is_empty()) {
 		const Script *script = p_name == CoreStringName(script) ? Object::cast_to<Script>(p_value) : nullptr;
-		if (!script || script->is_script_valid()) {
+		if (!script || _is_script_valid_with_bases(script)) {
 			p_resource->set(p_name, p_value);
 			return;
 		}
@@ -1623,24 +1639,48 @@ void ResourceLoader::set_or_postpone_property(Resource *p_resource, const String
 	r_postponed.push_back({ p_name, p_value });
 }
 
+// Leaves the properties to the load of a script they still have to wait for, which sets them when it ends. If there is none,
+// everything is compiled, or has failed to be.
+bool ResourceLoader::_store_postponed_properties(const Ref<Resource> &p_resource, const PostponedProperties &p_postponed, const ThreadLoadTask *p_ending_load) {
+	MutexLock thread_load_lock(thread_load_mutex);
+
+	ThreadLoadTask *load_task = nullptr;
+	Ref<Script> base;
+	for (const Script *script = Object::cast_to<Script>(p_postponed[0].second); script; script = base.ptr()) {
+		HashMap<String, ThreadLoadTask>::Iterator E = thread_load_tasks.find(script->get_path());
+		const bool running = E && E->value.runs > 0 && &E->value != p_ending_load;
+		if (!script->is_script_valid()) {
+			if (running) {
+				load_task = &E->value;
+			}
+			// Otherwise, its load may not have begun. That of a script that extends it sees to that before it ends.
+			if (!load_task) {
+				return false;
+			}
+			load_task->postponed_properties.push_back({ p_resource, p_postponed });
+			// Whoever waits for the current load has to wait for this too.
+			unfinished_loads.insert(load_task->local_path);
+			_add_incomplete_load(load_task->local_path);
+			return true;
+		}
+		if (running && !load_task) {
+			load_task = &E->value;
+		}
+		base = script->get_base_script();
+	}
+	return false;
+}
+
 void ResourceLoader::set_postponed_properties(const Ref<Resource> &p_resource, PostponedProperties &p_postponed) {
 	if (p_postponed.is_empty()) {
 		p_resource->set_script_pending(false);
 		return;
 	}
 
-	const Script *script = Object::cast_to<Script>(p_postponed[0].second);
-	{
-		MutexLock thread_load_lock(thread_load_mutex);
-		HashMap<String, ThreadLoadTask>::Iterator E = thread_load_tasks.find(script->get_path());
-		if (E && E->value.runs > 0) {
-			// The run that compiles the script does it when it ends.
-			E->value.postponed_properties.push_back({ p_resource, p_postponed });
-			return;
-		}
+	if (_store_postponed_properties(p_resource, p_postponed, nullptr)) {
+		return;
 	}
 
-	// The script was compiled in the meantime, or has failed to.
 	for (const Pair<StringName, Variant> &property : p_postponed) {
 		_set_postponed_property(*p_resource, property.first, property.second);
 	}

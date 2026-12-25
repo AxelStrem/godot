@@ -268,6 +268,7 @@ private:
 	static bool _can_wait_until_complete();
 	static void _wait_until_complete(const String &p_local_path);
 
+	static bool _store_postponed_properties(const Ref<Resource> &p_resource, const PostponedProperties &p_postponed, const ThreadLoadTask *p_ending_load);
 	static void _set_postponed_property(Resource *p_resource, const StringName &p_name, Variant p_value);
 
 	static HashMap<String, LoadToken *> user_load_tokens;
