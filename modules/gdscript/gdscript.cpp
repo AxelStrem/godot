@@ -735,6 +735,7 @@ Error GDScript::reload(bool p_keep_state) {
 		return OK;
 	}
 	reloading = true;
+	reload_error = OK;
 
 	bool has_instances;
 	{

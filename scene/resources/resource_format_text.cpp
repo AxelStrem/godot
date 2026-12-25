@@ -147,9 +147,9 @@ Error ResourceLoaderText::_parse_ext_resource(VariantParser::Stream *p_stream, R
 
 		if (load_token.is_valid()) { // If not valid, it's OK since then we know this load accepts broken dependencies.
 			Ref<Resource> res = ResourceLoader::_load_complete(*load_token.ptr(), &err);
-			if (err == ERR_BUSY && parsing_nodes) {
-				// Nodes only store their script here, while a resource would need it compiled already.
-				res = ResourceLoader::get_unfinished_script(path);
+			if (err == ERR_BUSY) {
+				// Nodes only store their script here, while a resource needs it compiled already.
+				res = ResourceLoader::get_unfinished_script(path, !parsing_nodes);
 				if (res.is_valid()) {
 					err = OK;
 				}

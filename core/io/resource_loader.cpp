@@ -1462,8 +1462,9 @@ Ref<Resource> ResourceLoader::claim_resource_ref_override(const String &p_path, 
 }
 
 // For a load that was refused a script with ERR_BUSY, because the script is waiting for it.
-// The script may not be compiled yet, so this is only for those who just store the reference.
-Ref<Resource> ResourceLoader::get_unfinished_script(const String &p_path) {
+// The script may not be compiled yet, which is only fine for those who just store the reference.
+// It may also be compiled, and still be waiting for the scripts it depends on.
+Ref<Resource> ResourceLoader::get_unfinished_script(const String &p_path, bool p_only_compiled) {
 	const String local_path = _validate_local_path(p_path);
 	Ref<Resource> res;
 	{
@@ -1474,7 +1475,8 @@ Ref<Resource> ResourceLoader::get_unfinished_script(const String &p_path) {
 			res = E->value.status == THREAD_LOAD_IN_PROGRESS ? E->value.ref_override : E->value.resource;
 		}
 	}
-	return Object::cast_to<Script>(res.ptr()) ? res : Ref<Resource>();
+	const Script *script = Object::cast_to<Script>(res.ptr());
+	return script && (!p_only_compiled || script->is_script_valid()) ? res : Ref<Resource>();
 }
 
 bool ResourceLoader::exists(const String &p_path, const String &p_type_hint) {
