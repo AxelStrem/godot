@@ -358,19 +358,19 @@ TEST_CASE("[NoiseTexture2D][SceneTree] Supports high precision luminance formats
 
 	SUBCASE("FORMAT_L16") {
 		noise_texture->set_image_format(Image::FORMAT_L16);
-		noise_texture->connect_changed(callable_mp(tester.ptr(), &NoiseTextureTester::check_precision_format), varray(Image::FORMAT_L16));
+		noise_texture->connect_changed(callable_mp(tester.ptr(), &NoiseTextureTester::check_precision_format).bind(Image::FORMAT_L16));
 		MessageQueue::get_singleton()->flush();
 	}
 
 	SUBCASE("FORMAT_LH") {
 		noise_texture->set_image_format(Image::FORMAT_LH);
-		noise_texture->connect_changed(callable_mp(tester.ptr(), &NoiseTextureTester::check_precision_format), varray(Image::FORMAT_LH));
+		noise_texture->connect_changed(callable_mp(tester.ptr(), &NoiseTextureTester::check_precision_format).bind(Image::FORMAT_LH));
 		MessageQueue::get_singleton()->flush();
 	}
 
 	SUBCASE("FORMAT_LF") {
 		noise_texture->set_image_format(Image::FORMAT_LF);
-		noise_texture->connect_changed(callable_mp(tester.ptr(), &NoiseTextureTester::check_precision_format), varray(Image::FORMAT_LF));
+		noise_texture->connect_changed(callable_mp(tester.ptr(), &NoiseTextureTester::check_precision_format).bind(Image::FORMAT_LF));
 		MessageQueue::get_singleton()->flush();
 	}
 }
