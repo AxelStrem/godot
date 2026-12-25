@@ -581,6 +581,11 @@ void ResourceLoader::_run_load_task(void *p_userdata) {
 				status = load_task.status;
 				thread_load_mutex.unlock();
 			} else if (wait) {
+				// The load may need the script lock this thread holds, so never sleep with it.
+				// Threads outside the pool have let go of it for the whole wait already.
+				if (thread_index != -1) {
+					WorkerThreadPool::unlock_allowed_mutexes();
+				}
 				// Forward progress is being made, just wait for task completion.
 				// If we are not currently blocked more dependencies might block later,
 				// so we cannot yield or wait on a task.
@@ -588,6 +593,9 @@ void ResourceLoader::_run_load_task(void *p_userdata) {
 				// dependency will complete soon, or will block soon when we can safely
 				// yield.
 				OS::get_singleton()->delay_usec(1000);
+				if (thread_index != -1) {
+					WorkerThreadPool::relock_allowed_mutexes();
+				}
 			}
 		} while (wait && status == THREAD_LOAD_IN_PROGRESS && !cleaning_tasks);
 
