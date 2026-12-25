@@ -233,7 +233,7 @@ private:
 	friend SafeBinaryMutex<BINARY_MUTEX_TAG> &_get_res_loader_mutex();
 
 	static HashMap<String, ThreadLoadTask> thread_load_tasks;
-	static HashMap<int, String> thread_waiting_on;
+	static HashMap<int, ThreadLoadTask *> thread_waiting_on; // The waiting thread keeps the task alive.
 	static LocalVector<int> yielders;
 	static HashSet<ThreadLoadTask *> queued_load_tasks; // Those whose pool task has not begun yet.
 	static uint32_t load_tasks_in_use; // By threads that may still touch them after the load has finished.
