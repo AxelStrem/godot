@@ -1203,6 +1203,55 @@ TEST_CASE("[PackedScene] Runtime plan gives unnamed copies a free name") {
 	memdelete(instance);
 }
 
+TEST_CASE("[PackedScene] Runtime plan registers unique names, and copies give way") {
+	UnnamedCopyNode *scene = UnnamedCopyNode::create_registered();
+	scene->set_name("Root");
+
+	Node *copied = memnew(Node);
+	copied->set_name("Unique");
+	scene->add_child(copied);
+	copied->set_owner(scene);
+	copied->set_unique_name_in_owner(true);
+
+	Node *inner = memnew(Node);
+	inner->set_name("Inner");
+	copied->add_child(inner);
+	inner->set_owner(scene);
+	inner->set_unique_name_in_owner(true);
+
+	Node *other = memnew(Node);
+	other->set_name("Other");
+	scene->add_child(other);
+	other->set_owner(scene);
+
+	// The copy is called "Unique2" as well, and is added first.
+	Node *authored = memnew(Node);
+	authored->set_name("Unique2");
+	other->add_child(authored);
+	authored->set_owner(scene);
+	authored->set_unique_name_in_owner(true);
+
+	PackedScene packed_scene;
+	CHECK_EQ(packed_scene.pack(scene), OK);
+
+	Node *instance = packed_scene.instantiate();
+	REQUIRE(instance != nullptr);
+	REQUIRE_EQ(instance->get_child_count(), 3);
+
+	Node *copy = instance->get_child(1);
+	CHECK_EQ(copy->get_name(), StringName("Unique2"));
+	CHECK_FALSE(copy->is_unique_name_in_owner());
+	REQUIRE_EQ(copy->get_child_count(), 1);
+	CHECK_FALSE(copy->get_child(0)->is_unique_name_in_owner());
+
+	CHECK_EQ(instance->get_node_or_null(NodePath("%Unique")), instance->get_child(0));
+	CHECK_EQ(instance->get_node_or_null(NodePath("%Inner")), instance->get_child(0)->get_child(0));
+	CHECK_EQ(instance->get_node_or_null(NodePath("%Unique2")), instance->get_child(2)->get_child(0));
+
+	memdelete(scene);
+	memdelete(instance);
+}
+
 TEST_CASE("[PackedScene] Runtime plan customization keeps instance placeholders") {
 	ExtractingPlanningNode *scene = ExtractingPlanningNode::create_registered();
 	scene->set_name("Scene");

@@ -175,6 +175,7 @@ private:
 	bool _runtime_plan_uses_customization(const Ref<SceneInstantiationPlan> &p_runtime_plan) const;
 	void _apply_legacy_filter_to_runtime_plan(Node *p_node, const Ref<SceneInstantiationPlan> &p_runtime_plan, int p_plan_id) const;
 	StringName _get_runtime_plan_free_child_name(const Ref<SceneInstantiationPlan> &p_runtime_plan, int p_plan_id, const Node *p_parent) const;
+	void _acquire_runtime_plan_unique_name(const Ref<SceneInstantiationPlan> &p_runtime_plan, int p_plan_id, Node *p_node, const HashMap<int, ObjectID> *p_materialized_plan_nodes) const;
 	Node *_materialize_runtime_plan_node(const Ref<SceneInstantiationPlan> &p_runtime_plan, int p_plan_id, Node *p_parent, Node *p_root, Node *p_source_root, Vector<DeferredNodePathProperties> *p_deferred_node_paths, HashMap<Node *, HashMap<Ref<Resource>, Ref<Resource>>> *p_resources_local_to_scenes, HashMap<int, ObjectID> *p_materialized_plan_nodes, GenEditState p_edit_state, bool p_apply_customization = true) const;
 	NodePath _rebase_runtime_plan_subtree_path(const NodePath &p_root_source_path, const NodePath &p_path, bool p_fallback_to_root) const;
 	int _clone_runtime_plan_subtree(const Ref<SceneInstantiationPlan> &p_source_plan, int p_source_plan_id, const Ref<SceneInstantiationPlan> &p_target_plan, int p_target_parent_plan_id, const NodePath &p_root_source_path) const;

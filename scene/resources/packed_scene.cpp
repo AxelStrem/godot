@@ -2519,6 +2519,36 @@ StringName SceneState::_get_runtime_plan_free_child_name(const Ref<SceneInstanti
 	return free_name;
 }
 
+void SceneState::_acquire_runtime_plan_unique_name(const Ref<SceneInstantiationPlan> &p_runtime_plan, int p_plan_id, Node *p_node, const HashMap<int, ObjectID> *p_materialized_plan_nodes) const {
+	Node **holder = p_node->data.owner->data.owned_unique_nodes.getptr(UNIQUE_NODE_PREFIX + String(p_node->data.name));
+	if (holder && *holder != p_node) {
+		// A hook cannot avoid copying a unique name along with its node, so a copy gives way without a warning.
+		const SceneInstantiationPlan::PlanNodeData *plan_node = p_runtime_plan->_get_node_data(p_plan_id);
+		if (plan_node && plan_node->origin == SCENE_INSTANTIATION_PLAN_NODE_ORIGIN_DUPLICATED) {
+			p_node->data.unique_name_in_owner = false;
+			return;
+		}
+
+		// A copy may have been given this name before the node it was written for was added.
+		if (p_materialized_plan_nodes) {
+			const ObjectID holder_id = (*holder)->get_instance_id();
+			for (const KeyValue<int, ObjectID> &E : *p_materialized_plan_nodes) {
+				if (E.value != holder_id) {
+					continue;
+				}
+				const SceneInstantiationPlan::PlanNodeData *holder_plan_node = p_runtime_plan->_get_node_data(E.key);
+				if (holder_plan_node && holder_plan_node->origin == SCENE_INSTANTIATION_PLAN_NODE_ORIGIN_DUPLICATED) {
+					Node *copy = *holder;
+					copy->_release_unique_name_in_owner();
+					copy->data.unique_name_in_owner = false;
+				}
+				break;
+			}
+		}
+	}
+	p_node->_acquire_unique_name_in_owner();
+}
+
 Node *SceneState::_materialize_runtime_plan_node(const Ref<SceneInstantiationPlan> &p_runtime_plan, int p_plan_id, Node *p_parent, Node *p_root, Node *p_source_root, Vector<DeferredNodePathProperties> *p_deferred_node_paths, HashMap<Node *, HashMap<Ref<Resource>, Ref<Resource>>> *p_resources_local_to_scenes, HashMap<int, ObjectID> *p_materialized_plan_nodes, GenEditState p_edit_state, bool p_apply_customization) const {
 	ERR_FAIL_COND_V(p_runtime_plan.is_null(), nullptr);
 
@@ -2707,6 +2737,9 @@ Node *SceneState::_materialize_runtime_plan_node(const Ref<SceneInstantiationPla
 		}
 		if (owner) {
 			node->_set_owner_nocheck(owner);
+			if (node->data.unique_name_in_owner) {
+				_acquire_runtime_plan_unique_name(p_runtime_plan, p_plan_id, node, p_materialized_plan_nodes);
+			}
 		}
 	}
 
