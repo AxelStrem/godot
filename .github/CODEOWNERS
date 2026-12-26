@@ -274,6 +274,9 @@
 /modules/raycast/                             @godotengine/rendering
 /modules/raycast/**/*.py                      @godotengine/rendering @godotengine/buildsystem
 /modules/raycast/**/SCsub                     @godotengine/rendering @godotengine/buildsystem
+/modules/tentacle_renderer/                   @godotengine/rendering
+/modules/tentacle_renderer/**/*.py            @godotengine/rendering @godotengine/buildsystem
+/modules/tentacle_renderer/**/SCsub           @godotengine/rendering @godotengine/buildsystem
 /modules/texture_streaming/                   @godotengine/rendering
 /modules/texture_streaming/**/*.py            @godotengine/rendering @godotengine/buildsystem
 /modules/texture_streaming/**/SCsub           @godotengine/rendering @godotengine/buildsystem

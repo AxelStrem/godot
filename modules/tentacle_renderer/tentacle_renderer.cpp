@@ -5,6 +5,28 @@
 /*                             GODOT ENGINE                               */
 /*                        https://godotengine.org                         */
 /**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
 
 #include "tentacle_renderer.h"
 
@@ -96,7 +118,7 @@ void TentacleRenderer::_ensure_rd() {
 
 	_rd = RenderingServer::get_singleton()->create_local_rendering_device();
 	ERR_FAIL_NULL_MSG(_rd, "TentacleRenderer: Failed to create local RenderingDevice. "
-						  "Ensure the project uses the Forward+ or Mobile renderer.");
+						   "Ensure the project uses the Forward+ or Mobile renderer.");
 }
 
 // ============================================================================
@@ -304,11 +326,21 @@ void TentacleRenderer::set_segments(uint32_t p_segments) {
 	_segments = CLAMP(p_segments, 4u, 256u);
 }
 
-void TentacleRenderer::set_noise_amplitude(float p_val) { _noise_amplitude = p_val; }
-void TentacleRenderer::set_noise_frequency(float p_val) { _noise_frequency = p_val; }
-void TentacleRenderer::set_noise_speed(float p_val) { _noise_speed = p_val; }
-void TentacleRenderer::set_taper_amount(float p_val) { _taper_amount = p_val; }
-void TentacleRenderer::set_width_scale(float p_val) { _width_scale = p_val; }
+void TentacleRenderer::set_noise_amplitude(float p_val) {
+	_noise_amplitude = p_val;
+}
+void TentacleRenderer::set_noise_frequency(float p_val) {
+	_noise_frequency = p_val;
+}
+void TentacleRenderer::set_noise_speed(float p_val) {
+	_noise_speed = p_val;
+}
+void TentacleRenderer::set_taper_amount(float p_val) {
+	_taper_amount = p_val;
+}
+void TentacleRenderer::set_width_scale(float p_val) {
+	_width_scale = p_val;
+}
 
 void TentacleRenderer::set_tentacle_data(const PackedFloat32Array &p_data, int p_count) {
 	ERR_FAIL_COND(!_initialized);
@@ -324,7 +356,7 @@ void TentacleRenderer::set_tentacle_data(const PackedFloat32Array &p_data, int p
 
 	// Copy directly — the PackedFloat32Array layout matches our struct layout
 	// (48 bytes = 12 floats per instance with padding).
-	memcpy(dst, src, _active_count * sizeof(TentacleInstance));
+	memcpy((void *)dst, src, _active_count * sizeof(TentacleInstance));
 
 	// Upload to GPU storage buffer.
 	_rd->buffer_update(_instance_buffer, 0, _active_count * sizeof(TentacleInstance), dst);
@@ -348,7 +380,7 @@ RID TentacleRenderer::render(const Transform3D &p_camera_transform, const Projec
 		// Still need to clear the framebuffer to transparent.
 		Vector<Color> clear_colors;
 		clear_colors.push_back(Color(0, 0, 0, 0));
-		RD::DrawListID draw_list = _rd->draw_list_begin(
+		_rd->draw_list_begin(
 				_framebuffer,
 				RD::DRAW_CLEAR_ALL,
 				clear_colors,

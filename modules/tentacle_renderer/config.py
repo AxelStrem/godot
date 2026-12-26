@@ -1,5 +1,6 @@
 def can_build(env, platform):
-    return True
+    # It draws with RenderingDevice, which the web platform does not have.
+    return env["rendering_device"]
 
 
 def configure(env):

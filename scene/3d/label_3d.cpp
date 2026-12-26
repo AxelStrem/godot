@@ -537,7 +537,6 @@ void Label3D::_shape() {
 			case TextServer::AUTOWRAP_OFF:
 				break;
 		}
-		autowrap_flags = autowrap_flags ;//| autowrap_flags_trim;
 		PackedInt32Array line_breaks = TS->shaped_text_get_line_breaks(text_rid, width, 0, autowrap_flags);
 		float max_line_w = 0.0;
 		for (int i = 0; i < line_breaks.size(); i = i + 2) {
@@ -633,9 +632,9 @@ void Label3D::_shape() {
 
 		// Main text surfaces.
 		for (int j = 0; j < gl_size; j++) {
-			glyph_positions.append(Vector3(offset.x,  offset.y, 0.0));
+			glyph_positions.append(Vector3(offset.x, offset.y, 0.0));
 			_generate_glyph_surfaces(glyphs[j], offset, g_size, modulate, render_priority);
-			glyph_sizes.append(Vector3(g_size.x,  g_size.y, 0.0));
+			glyph_sizes.append(Vector3(g_size.x, g_size.y, 0.0));
 		}
 		offset.y -= (TS->shaped_text_get_descent(lines_rid[i]) + line_spacing) * pixel_size;
 	}
