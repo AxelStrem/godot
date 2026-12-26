@@ -224,7 +224,7 @@ void SceneInstantiationPlan::_detach_from_parent(int p_plan_id) {
 	node->parent_plan_id = -1;
 }
 
-int SceneInstantiationPlan::_duplicate_node_subtree(int p_plan_id, int p_parent_plan_id) {
+int SceneInstantiationPlan::_duplicate_node_subtree(int p_plan_id, int p_parent_plan_id, HashMap<int, int> &r_copied_plan_ids) {
 	const PlanNodeData *source = _get_node_data(p_plan_id);
 	ERR_FAIL_NULL_V(source, -1);
 	const Vector<int> source_child_plan_ids = source->child_plan_ids;
@@ -239,11 +239,16 @@ int SceneInstantiationPlan::_duplicate_node_subtree(int p_plan_id, int p_parent_
 	copy.flattened = false;
 
 	const int new_plan_id = copy.plan_id;
+	r_copied_plan_ids.insert(p_plan_id, new_plan_id);
+	// The root of the scene is above the nodes it owns, so it was copied before them, if at all.
+	if (const int *copied_scene_plan_id = r_copied_plan_ids.getptr(copy.owner_scene_plan_id)) {
+		copy.owner_scene_plan_id = *copied_scene_plan_id;
+	}
 	plan_nodes.push_back(copy);
 	_index_source_path(new_plan_id, copy.source_path);
 
 	for (int child_plan_id : source_child_plan_ids) {
-		const int duplicated_child_plan_id = _duplicate_node_subtree(child_plan_id, new_plan_id);
+		const int duplicated_child_plan_id = _duplicate_node_subtree(child_plan_id, new_plan_id, r_copied_plan_ids);
 		if (duplicated_child_plan_id >= 0) {
 			plan_nodes.write[new_plan_id].child_plan_ids.push_back(duplicated_child_plan_id);
 		}
@@ -311,7 +316,8 @@ Array SceneInstantiationPlan::_duplicate_node(int p_plan_id, int p_additional_co
 	}
 
 	for (int i = 0; i < p_additional_count; i++) {
-		const int duplicated_plan_id = _duplicate_node_subtree(p_plan_id, parent_plan_id);
+		HashMap<int, int> copied_plan_ids;
+		const int duplicated_plan_id = _duplicate_node_subtree(p_plan_id, parent_plan_id, copied_plan_ids);
 		if (duplicated_plan_id < 0) {
 			continue;
 		}
@@ -1592,7 +1598,7 @@ Node *SceneState::_instantiate_runtime_plan(GenEditState p_edit_state) const {
 	Vector<DeferredNodePathProperties> deferred_node_paths;
 	HashMap<Node *, HashMap<Ref<Resource>, Ref<Resource>>> resources_local_to_scenes;
 	HashMap<int, ObjectID> materialized_plan_nodes;
-	Node *root = _materialize_runtime_plan_node(runtime_plan, runtime_plan->get_root_plan_id(), nullptr, nullptr, nullptr, &deferred_node_paths, &resources_local_to_scenes, &materialized_plan_nodes, p_edit_state, true);
+	Node *root = _materialize_runtime_plan_node(runtime_plan, runtime_plan->get_root_plan_id(), nullptr, nullptr, &deferred_node_paths, &resources_local_to_scenes, &materialized_plan_nodes, p_edit_state, true);
 	if (!root) {
 		return _instantiate_legacy(p_edit_state);
 	}
@@ -1615,7 +1621,7 @@ Ref<SceneInstantiationPlan> SceneState::_build_runtime_plan() const {
 	runtime_plan.instantiate();
 	HashMap<const SceneState *, RuntimePlanSourceStateCache> source_state_caches;
 
-	const int root_plan_id = _append_runtime_plan_node(runtime_plan, const_cast<SceneState *>(this), 0, -1, SCENE_INSTANTIATION_PLAN_NODE_ORIGIN_LOCAL, source_state_caches);
+	const int root_plan_id = _append_runtime_plan_node(runtime_plan, const_cast<SceneState *>(this), 0, -1, -1, SCENE_INSTANTIATION_PLAN_NODE_ORIGIN_LOCAL, source_state_caches);
 	if (root_plan_id >= 0) {
 		runtime_plan->set_root_plan_id(root_plan_id);
 	}
@@ -1873,6 +1879,7 @@ int SceneState::_clone_runtime_plan_subtree(const Ref<SceneInstantiationPlan> &p
 	copy.child_plan_ids.clear();
 	copy.source_path = p_target_parent_plan_id < 0 ? NodePath(".") : _rebase_runtime_plan_subtree_path(p_root_source_path, source_node->source_path, false);
 	copy.owner_path = p_target_parent_plan_id < 0 ? NodePath() : _rebase_runtime_plan_subtree_path(p_root_source_path, source_node->owner_path, true);
+	copy.owner_scene_plan_id = p_target_plan->plan_nodes.is_empty() ? copy.plan_id : 0;
 
 	const int new_plan_id = copy.plan_id;
 	p_target_plan->plan_nodes.push_back(copy);
@@ -1901,7 +1908,7 @@ Ref<PackedScene> SceneState::_extract_runtime_plan_scene(const Ref<SceneInstanti
 	Vector<DeferredNodePathProperties> deferred_node_paths;
 	HashMap<Node *, HashMap<Ref<Resource>, Ref<Resource>>> resources_local_to_scenes;
 	HashMap<int, ObjectID> materialized_plan_nodes;
-	Node *root = _materialize_runtime_plan_node(p_runtime_plan, p_plan_id, nullptr, nullptr, nullptr, &deferred_node_paths, &resources_local_to_scenes, &materialized_plan_nodes, GEN_EDIT_STATE_DISABLED, false);
+	Node *root = _materialize_runtime_plan_node(p_runtime_plan, p_plan_id, nullptr, nullptr, &deferred_node_paths, &resources_local_to_scenes, &materialized_plan_nodes, GEN_EDIT_STATE_DISABLED, false);
 	ERR_FAIL_NULL_V(root, Ref<PackedScene>());
 
 	_resolve_runtime_plan_deferred_node_paths(deferred_node_paths);
@@ -2097,6 +2104,27 @@ void SceneState::_resolve_runtime_plan_deferred_node_paths(const Vector<Deferred
 	}
 }
 
+Node *SceneState::_get_runtime_plan_owner_scene_root(const Ref<SceneInstantiationPlan> &p_runtime_plan, int p_plan_id, const HashMap<int, ObjectID> *p_materialized_plan_nodes) const {
+	ERR_FAIL_NULL_V(p_materialized_plan_nodes, nullptr);
+	int plan_id = p_plan_id;
+	while (true) {
+		const SceneInstantiationPlan::PlanNodeData *plan_node = p_runtime_plan->_get_node_data(plan_id);
+		ERR_FAIL_NULL_V(plan_node, nullptr);
+		const int scene_plan_id = plan_node->owner_scene_plan_id;
+		if (scene_plan_id < 0) {
+			return nullptr;
+		}
+		if (const ObjectID *scene_root_id = p_materialized_plan_nodes->getptr(scene_plan_id)) {
+			return ObjectDB::get_instance<Node>(*scene_root_id);
+		}
+		if (scene_plan_id == plan_id) {
+			return nullptr;
+		}
+		// It was flattened, or is above the node being extracted. What it owned goes to the scene around it.
+		plan_id = scene_plan_id;
+	}
+}
+
 Node *SceneState::_get_runtime_plan_local_resource_base(const Ref<SceneInstantiationPlan> &p_runtime_plan, int p_plan_id, Node *p_node, Node *p_root, Node *p_source_root) const {
 	ERR_FAIL_COND_V(p_runtime_plan.is_null(), nullptr);
 	ERR_FAIL_NULL_V(p_node, nullptr);
@@ -2216,7 +2244,7 @@ int SceneState::_find_runtime_plan_node_by_source_path(const Ref<SceneInstantiat
 	return plan_id;
 }
 
-void SceneState::_merge_runtime_plan_instance_overrides(const Ref<SceneInstantiationPlan> &p_runtime_plan, int p_plan_id, const Ref<SceneState> &p_override_state, int p_override_node_idx, HashMap<const SceneState *, RuntimePlanSourceStateCache> &r_source_state_caches) const {
+void SceneState::_merge_runtime_plan_instance_overrides(const Ref<SceneInstantiationPlan> &p_runtime_plan, int p_plan_id, int p_scene_plan_id, const Ref<SceneState> &p_override_state, int p_override_node_idx, HashMap<const SceneState *, RuntimePlanSourceStateCache> &r_source_state_caches) const {
 	ERR_FAIL_COND(p_runtime_plan.is_null());
 	ERR_FAIL_COND(p_override_state.is_null());
 	ERR_FAIL_INDEX(p_override_node_idx, p_override_state->nodes.size());
@@ -2261,19 +2289,19 @@ void SceneState::_merge_runtime_plan_instance_overrides(const Ref<SceneInstantia
 		if (override_child.type == TYPE_INSTANTIATED) {
 			const int target_plan_id = _find_runtime_plan_node_by_source_path(p_runtime_plan, child_path);
 			if (target_plan_id < 0) {
-				_append_runtime_plan_node(p_runtime_plan, p_override_state, child_node_idx, parent_plan_id, SCENE_INSTANTIATION_PLAN_NODE_ORIGIN_OWNER_ADDED, r_source_state_caches, child_path);
+				_append_runtime_plan_node(p_runtime_plan, p_override_state, child_node_idx, parent_plan_id, p_scene_plan_id, SCENE_INSTANTIATION_PLAN_NODE_ORIGIN_OWNER_ADDED, r_source_state_caches, child_path);
 				continue;
 			}
 			_apply_runtime_plan_overrides(p_runtime_plan, target_plan_id, p_override_state, child_node_idx);
-			_merge_runtime_plan_instance_overrides(p_runtime_plan, target_plan_id, p_override_state, child_node_idx, r_source_state_caches);
+			_merge_runtime_plan_instance_overrides(p_runtime_plan, target_plan_id, p_scene_plan_id, p_override_state, child_node_idx, r_source_state_caches);
 			continue;
 		}
 
-		_append_runtime_plan_node(p_runtime_plan, p_override_state, child_node_idx, parent_plan_id, SCENE_INSTANTIATION_PLAN_NODE_ORIGIN_OWNER_ADDED, r_source_state_caches, child_path);
+		_append_runtime_plan_node(p_runtime_plan, p_override_state, child_node_idx, parent_plan_id, p_scene_plan_id, SCENE_INSTANTIATION_PLAN_NODE_ORIGIN_OWNER_ADDED, r_source_state_caches, child_path);
 	}
 }
 
-int SceneState::_append_runtime_plan_node(const Ref<SceneInstantiationPlan> &p_runtime_plan, const Ref<SceneState> &p_source_state, int p_source_node_idx, int p_parent_plan_id, SceneInstantiationPlanNodeOrigin p_origin, HashMap<const SceneState *, RuntimePlanSourceStateCache> &r_source_state_caches, const NodePath &p_source_path_override, const StringName &p_name_override) const {
+int SceneState::_append_runtime_plan_node(const Ref<SceneInstantiationPlan> &p_runtime_plan, const Ref<SceneState> &p_source_state, int p_source_node_idx, int p_parent_plan_id, int p_scene_plan_id, SceneInstantiationPlanNodeOrigin p_origin, HashMap<const SceneState *, RuntimePlanSourceStateCache> &r_source_state_caches, const NodePath &p_source_path_override, const StringName &p_name_override) const {
 	ERR_FAIL_COND_V(p_runtime_plan.is_null(), -1);
 	ERR_FAIL_COND_V(p_source_state.is_null(), -1);
 	ERR_FAIL_INDEX_V(p_source_node_idx, p_source_state->nodes.size(), -1);
@@ -2287,10 +2315,12 @@ int SceneState::_append_runtime_plan_node(const Ref<SceneInstantiationPlan> &p_r
 		Ref<SceneState> instance_state = instance_scene->get_state();
 		if (instance_state.is_valid() && instance_state->get_node_count() > 0) {
 			const StringName merged_name = p_name_override == StringName() ? p_source_state->get_node_name(p_source_node_idx) : p_name_override;
-			const int plan_id = _append_runtime_plan_node(p_runtime_plan, instance_state, 0, p_parent_plan_id, SCENE_INSTANTIATION_PLAN_NODE_ORIGIN_NESTED_SCENE, r_source_state_caches, source_path, merged_name);
+			const int plan_id = _append_runtime_plan_node(p_runtime_plan, instance_state, 0, p_parent_plan_id, -1, SCENE_INSTANTIATION_PLAN_NODE_ORIGIN_NESTED_SCENE, r_source_state_caches, source_path, merged_name);
 			SceneInstantiationPlan::PlanNodeData *plan_node = p_runtime_plan->_get_node_data_w(plan_id);
 			ERR_FAIL_NULL_V(plan_node, plan_id);
+			const int scene_plan_id = p_source_node_idx == 0 ? plan_id : p_scene_plan_id;
 			plan_node->owner_path = owner_path;
+			plan_node->owner_scene_plan_id = scene_plan_id;
 			if (p_source_node_idx == 0) {
 				SceneState::PackState override_source;
 				override_source.state = p_source_state;
@@ -2299,7 +2329,7 @@ int SceneState::_append_runtime_plan_node(const Ref<SceneInstantiationPlan> &p_r
 			}
 			_apply_runtime_plan_overrides(p_runtime_plan, plan_id, p_source_state, p_source_node_idx);
 
-			_merge_runtime_plan_instance_overrides(p_runtime_plan, plan_id, p_source_state, p_source_node_idx, r_source_state_caches);
+			_merge_runtime_plan_instance_overrides(p_runtime_plan, plan_id, scene_plan_id, p_source_state, p_source_node_idx, r_source_state_caches);
 
 			return plan_id;
 		}
@@ -2316,7 +2346,9 @@ int SceneState::_append_runtime_plan_node(const Ref<SceneInstantiationPlan> &p_r
 	const int plan_id = p_runtime_plan->add_node(p_source_state, p_source_node_idx, p_parent_plan_id, source_path, p_source_state->get_path(), node_name, node_type, p_origin, false);
 	SceneInstantiationPlan::PlanNodeData *plan_node = p_runtime_plan->_get_node_data_w(plan_id);
 	ERR_FAIL_NULL_V(plan_node, plan_id);
+	const int scene_plan_id = p_source_node_idx == 0 ? plan_id : p_scene_plan_id;
 	plan_node->owner_path = owner_path;
+	plan_node->owner_scene_plan_id = scene_plan_id;
 	_copy_runtime_plan_base_data(p_runtime_plan, plan_id, p_source_state, p_source_node_idx);
 
 	const NodePath current_local_source_path = _get_runtime_plan_node_path(p_source_state, p_source_node_idx, r_source_state_caches);
@@ -2332,7 +2364,7 @@ int SceneState::_append_runtime_plan_node(const Ref<SceneInstantiationPlan> &p_r
 			}
 		}
 		const NodePath child_path = _compose_runtime_plan_path(source_path, relative_child_path);
-		_append_runtime_plan_node(p_runtime_plan, p_source_state, child_node_idx, plan_id, p_origin, r_source_state_caches, child_path);
+		_append_runtime_plan_node(p_runtime_plan, p_source_state, child_node_idx, plan_id, scene_plan_id, p_origin, r_source_state_caches, child_path);
 	}
 
 	return plan_id;
@@ -2833,7 +2865,7 @@ void SceneState::_acquire_runtime_plan_unique_name(const Ref<SceneInstantiationP
 	p_node->_acquire_unique_name_in_owner();
 }
 
-Node *SceneState::_materialize_runtime_plan_node(const Ref<SceneInstantiationPlan> &p_runtime_plan, int p_plan_id, Node *p_parent, Node *p_root, Node *p_source_root, Vector<DeferredNodePathProperties> *p_deferred_node_paths, HashMap<Node *, HashMap<Ref<Resource>, Ref<Resource>>> *p_resources_local_to_scenes, HashMap<int, ObjectID> *p_materialized_plan_nodes, GenEditState p_edit_state, bool p_apply_customization) const {
+Node *SceneState::_materialize_runtime_plan_node(const Ref<SceneInstantiationPlan> &p_runtime_plan, int p_plan_id, Node *p_parent, Node *p_root, Vector<DeferredNodePathProperties> *p_deferred_node_paths, HashMap<Node *, HashMap<Ref<Resource>, Ref<Resource>>> *p_resources_local_to_scenes, HashMap<int, ObjectID> *p_materialized_plan_nodes, GenEditState p_edit_state, bool p_apply_customization) const {
 	ERR_FAIL_COND_V(p_runtime_plan.is_null(), nullptr);
 
 	const SceneInstantiationPlan::PlanNodeData *plan_node = p_runtime_plan->_get_node_data(p_plan_id);
@@ -2896,10 +2928,9 @@ Node *SceneState::_materialize_runtime_plan_node(const Ref<SceneInstantiationPla
 	}
 
 	Node *root = p_root ? p_root : node;
-	Node *owner_source_root = p_source_root ? p_source_root : node;
-	Node *source_root = owner_source_root;
-	if (plan_node->source_node_idx == 0) {
-		source_root = node;
+	Node *owner_scene_root = _get_runtime_plan_owner_scene_root(p_runtime_plan, p_plan_id, p_materialized_plan_nodes);
+	if (!owner_scene_root) {
+		owner_scene_root = root;
 	}
 
 	if (plan_node->properties.has(CoreStringName(script))) {
@@ -2929,7 +2960,7 @@ Node *SceneState::_materialize_runtime_plan_node(const Ref<SceneInstantiationPla
 			if (value.get_type() == Variant::OBJECT) {
 				Ref<Resource> resource = value;
 				if (resource.is_valid()) {
-					value = _make_runtime_plan_local_resource(value, p_runtime_plan, p_plan_id, *p_resources_local_to_scenes, node, kv.key, root, source_root, p_edit_state);
+					value = _make_runtime_plan_local_resource(value, p_runtime_plan, p_plan_id, *p_resources_local_to_scenes, node, kv.key, root, owner_scene_root, p_edit_state);
 				}
 			}
 
@@ -2947,7 +2978,7 @@ Node *SceneState::_materialize_runtime_plan_node(const Ref<SceneInstantiationPla
 					}
 				}
 
-				value = _setup_runtime_plan_resources_in_array(set_array, p_runtime_plan, p_plan_id, *p_resources_local_to_scenes, node, kv.key, root, source_root, p_edit_state);
+				value = _setup_runtime_plan_resources_in_array(set_array, p_runtime_plan, p_plan_id, *p_resources_local_to_scenes, node, kv.key, root, owner_scene_root, p_edit_state);
 			}
 
 			if (value.get_type() == Variant::DICTIONARY) {
@@ -2964,7 +2995,7 @@ Node *SceneState::_materialize_runtime_plan_node(const Ref<SceneInstantiationPla
 					}
 				}
 
-				value = _setup_runtime_plan_resources_in_dictionary(set_dict, p_runtime_plan, p_plan_id, *p_resources_local_to_scenes, node, kv.key, root, source_root, p_edit_state);
+				value = _setup_runtime_plan_resources_in_dictionary(set_dict, p_runtime_plan, p_plan_id, *p_resources_local_to_scenes, node, kv.key, root, owner_scene_root, p_edit_state);
 			}
 		}
 		bool valid = true;
@@ -3012,9 +3043,9 @@ Node *SceneState::_materialize_runtime_plan_node(const Ref<SceneInstantiationPla
 	if (p_parent != nullptr && !owner_path.is_empty()) {
 		Node *owner = nullptr;
 		if (owner_path == NodePath(".")) {
-			owner = owner_source_root;
-		} else if (owner_source_root) {
-			owner = owner_source_root->get_node_or_null(owner_path);
+			owner = owner_scene_root;
+		} else {
+			owner = owner_scene_root->get_node_or_null(owner_path);
 		}
 		if (owner) {
 			node->_set_owner_nocheck(owner);
@@ -3033,7 +3064,7 @@ Node *SceneState::_materialize_runtime_plan_node(const Ref<SceneInstantiationPla
 		}
 
 		const int child_plan_id = plan_node->child_plan_ids[child_idx];
-		Node *materialized_child = _materialize_runtime_plan_node(p_runtime_plan, child_plan_id, node, root, source_root, p_deferred_node_paths, p_resources_local_to_scenes, p_materialized_plan_nodes, p_edit_state, p_apply_customization);
+		Node *materialized_child = _materialize_runtime_plan_node(p_runtime_plan, child_plan_id, node, root, p_deferred_node_paths, p_resources_local_to_scenes, p_materialized_plan_nodes, p_edit_state, p_apply_customization);
 		const SceneInstantiationPlan::PlanNodeData *child_plan = p_runtime_plan->has_node(child_plan_id) ? p_runtime_plan->_get_node_data(child_plan_id) : nullptr;
 		if (!materialized_child && child_plan && (child_plan->pruned || child_plan->flattened)) {
 			continue;
