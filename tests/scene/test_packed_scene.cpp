@@ -32,9 +32,9 @@
 
 TEST_FORCE_LINK(test_packed_scene)
 
+#include "core/config/engine.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
-#include "core/config/engine.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
 #include "core/object/callable_mp.h"
@@ -87,6 +87,28 @@ public:
 			}
 		}
 		return filtered_children;
+	}
+};
+
+class UnnamedCopyNode : public Node {
+	GDCLASS(UnnamedCopyNode, Node);
+
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("_customize_scene_instantiation", "plan"), &UnnamedCopyNode::_customize_scene_instantiation);
+	}
+
+public:
+	static UnnamedCopyNode *create_registered() {
+		static bool registered = false;
+		if (!registered) {
+			GDREGISTER_CLASS(UnnamedCopyNode);
+			registered = true;
+		}
+		return memnew(UnnamedCopyNode);
+	}
+
+	void _customize_scene_instantiation(const Ref<SceneInstantiationPlanNode> &p_plan) {
+		p_plan->get_child(0)->duplicate(1);
 	}
 };
 
@@ -1145,6 +1167,36 @@ TEST_CASE("[PackedScene] Runtime plan customization prunes and duplicates childr
 	CHECK_EQ(leaf_0->get_number(), 0);
 	CHECK_EQ(leaf_1->get_number(), 1);
 	CHECK_EQ(leaf_2->get_number(), 2);
+
+	memdelete(scene);
+	memdelete(instance);
+}
+
+TEST_CASE("[PackedScene] Runtime plan gives unnamed copies a free name") {
+	UnnamedCopyNode *scene = UnnamedCopyNode::create_registered();
+	scene->set_name("Root");
+
+	// "Copied2" is what the copy would be called if the scene did not use that name.
+	for (const char *child_name : { "Copied", "Copied2" }) {
+		Node *child = memnew(Node);
+		child->set_name(child_name);
+		scene->add_child(child);
+		child->set_owner(scene);
+	}
+
+	PackedScene packed_scene;
+	CHECK_EQ(packed_scene.pack(scene), OK);
+
+	Node *instance = packed_scene.instantiate();
+	REQUIRE(instance != nullptr);
+	REQUIRE_EQ(instance->get_child_count(), 3);
+
+	CHECK_EQ(instance->get_child(0)->get_name(), StringName("Copied"));
+	CHECK_EQ(instance->get_child(1)->get_name(), StringName("Copied3"));
+	CHECK_EQ(instance->get_child(2)->get_name(), StringName("Copied2"));
+	for (int i = 0; i < 3; i++) {
+		CHECK_EQ(instance->get_node_or_null(NodePath(instance->get_child(i)->get_name())), instance->get_child(i));
+	}
 
 	memdelete(scene);
 	memdelete(instance);

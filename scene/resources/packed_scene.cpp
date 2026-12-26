@@ -2482,6 +2482,39 @@ void SceneState::_apply_legacy_filter_to_runtime_plan(Node *p_node, const Ref<Sc
 	}
 }
 
+StringName SceneState::_get_runtime_plan_free_child_name(const Ref<SceneInstantiationPlan> &p_runtime_plan, int p_plan_id, const Node *p_parent) const {
+	const SceneInstantiationPlan::PlanNodeData *plan_node = p_runtime_plan->_get_node_data(p_plan_id);
+	ERR_FAIL_NULL_V(plan_node, StringName());
+	if (!p_parent->data.children.has(plan_node->name)) {
+		return plan_node->name;
+	}
+
+	// Siblings yet to be added keep the names they were given, as node paths may refer to them.
+	const SceneInstantiationPlan::PlanNodeData *parent_plan_node = p_runtime_plan->_get_node_data(plan_node->parent_plan_id);
+	auto is_planned = [&](const StringName &p_name) {
+		if (parent_plan_node) {
+			for (int sibling_plan_id : parent_plan_node->child_plan_ids) {
+				const SceneInstantiationPlan::PlanNodeData *sibling = p_runtime_plan->_get_node_data(sibling_plan_id);
+				if (sibling && sibling->name == p_name) {
+					return true;
+				}
+			}
+		}
+		return false;
+	};
+
+	// The name depends on the plan alone, so that every peer of a networked game gets the same one.
+	const String name = plan_node->name;
+	const String base_name = name.rstrip("0123456789");
+	int64_t &number = p_runtime_plan->next_child_name_numbers[plan_node->parent_plan_id][base_name];
+	number = MAX(number, MAX(name.substr(base_name.length()).to_int() + 1, 2));
+	StringName free_name;
+	do {
+		free_name = base_name + itos(number++);
+	} while (p_parent->data.children.has(free_name) || is_planned(free_name));
+	return free_name;
+}
+
 Node *SceneState::_materialize_runtime_plan_node(const Ref<SceneInstantiationPlan> &p_runtime_plan, int p_plan_id, Node *p_parent, Node *p_root, Node *p_source_root, Vector<DeferredNodePathProperties> *p_deferred_node_paths, HashMap<Node *, HashMap<Ref<Resource>, Ref<Resource>>> *p_resources_local_to_scenes, HashMap<int, ObjectID> *p_materialized_plan_nodes, GenEditState p_edit_state, bool p_apply_customization) const {
 	ERR_FAIL_COND_V(p_runtime_plan.is_null(), nullptr);
 
@@ -2637,7 +2670,13 @@ Node *SceneState::_materialize_runtime_plan_node(const Ref<SceneInstantiationPla
 		p_materialized_plan_nodes->insert(p_plan_id, node->get_instance_id());
 	}
 	if (p_parent) {
-		p_parent->_add_child_nocheck(node, plan_node->name);
+		// Two siblings of one name would share one entry in their parent, and the one that lost it would never be freed.
+		const StringName child_name = _get_runtime_plan_free_child_name(p_runtime_plan, p_plan_id, p_parent);
+		if (child_name != plan_node->name) {
+			p_runtime_plan->_rename_node(p_plan_id, child_name);
+			plan_node = p_runtime_plan->_get_node_data(p_plan_id);
+		}
+		p_parent->_add_child_nocheck(node, child_name);
 	}
 
 	const NodePath owner_path = plan_node->owner_path;
