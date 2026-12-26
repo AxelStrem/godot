@@ -150,13 +150,23 @@ public:
 		int node = -1;
 	};
 
+	struct RuntimePlanSourceStateCache {
+		Vector<NodePath> node_paths;
+		Vector<NodePath> parent_paths;
+		Vector<NodePath> owner_paths;
+		Vector<Vector<int>> direct_children;
+		Vector<Vector<int>> override_children;
+	};
+
 private:
 	Node *_instantiate_legacy(GenEditState p_edit_state) const;
 	Node *_instantiate_runtime_plan(GenEditState p_edit_state) const;
 	Ref<SceneInstantiationPlan> _build_runtime_plan() const;
-	NodePath _get_runtime_plan_node_path(const Ref<SceneState> &p_source_state, int p_source_node_idx, bool p_for_parent = false) const;
-	Vector<int> _get_runtime_plan_direct_children(const Ref<SceneState> &p_source_state, int p_source_node_idx) const;
-	Vector<int> _get_runtime_plan_override_children(const Ref<SceneState> &p_source_state, int p_source_node_idx) const;
+	const RuntimePlanSourceStateCache *_get_runtime_plan_source_state_cache(const Ref<SceneState> &p_source_state, HashMap<const SceneState *, RuntimePlanSourceStateCache> &r_source_state_caches) const;
+	NodePath _get_runtime_plan_node_path(const Ref<SceneState> &p_source_state, int p_source_node_idx, HashMap<const SceneState *, RuntimePlanSourceStateCache> &r_source_state_caches, bool p_for_parent = false) const;
+	NodePath _get_runtime_plan_owner_path(const Ref<SceneState> &p_source_state, int p_source_node_idx, HashMap<const SceneState *, RuntimePlanSourceStateCache> &r_source_state_caches) const;
+	Vector<int> _get_runtime_plan_direct_children(const Ref<SceneState> &p_source_state, int p_source_node_idx, HashMap<const SceneState *, RuntimePlanSourceStateCache> &r_source_state_caches) const;
+	Vector<int> _get_runtime_plan_override_children(const Ref<SceneState> &p_source_state, int p_source_node_idx, HashMap<const SceneState *, RuntimePlanSourceStateCache> &r_source_state_caches) const;
 	bool _runtime_plan_path_is_descendant(const NodePath &p_ancestor_path, const NodePath &p_descendant_path) const;
 	NodePath _get_runtime_plan_parent_path(const NodePath &p_path) const;
 	NodePath _compose_runtime_plan_path(const NodePath &p_base_path, const NodePath &p_relative_path) const;
@@ -168,8 +178,8 @@ private:
 	Array _setup_runtime_plan_resources_in_array(Array &p_array_to_scan, const Ref<SceneInstantiationPlan> &p_runtime_plan, int p_plan_id, HashMap<Node *, HashMap<Ref<Resource>, Ref<Resource>>> &p_resources_local_to_scenes, Node *p_node, const StringName p_property_name, Node *p_root, Node *p_source_root, GenEditState p_edit_state) const;
 	Dictionary _setup_runtime_plan_resources_in_dictionary(Dictionary &p_dictionary_to_scan, const Ref<SceneInstantiationPlan> &p_runtime_plan, int p_plan_id, HashMap<Node *, HashMap<Ref<Resource>, Ref<Resource>>> &p_resources_local_to_scenes, Node *p_node, const StringName p_property_name, Node *p_root, Node *p_source_root, GenEditState p_edit_state) const;
 	int _find_runtime_plan_node_by_source_path(const Ref<SceneInstantiationPlan> &p_runtime_plan, const NodePath &p_source_path) const;
-	void _merge_runtime_plan_instance_overrides(const Ref<SceneInstantiationPlan> &p_runtime_plan, int p_plan_id, const Ref<SceneState> &p_override_state, int p_override_node_idx) const;
-	int _append_runtime_plan_node(const Ref<SceneInstantiationPlan> &p_runtime_plan, const Ref<SceneState> &p_source_state, int p_source_node_idx, int p_parent_plan_id, SceneInstantiationPlanNodeOrigin p_origin, const NodePath &p_source_path_override = NodePath(), const StringName &p_name_override = StringName()) const;
+	void _merge_runtime_plan_instance_overrides(const Ref<SceneInstantiationPlan> &p_runtime_plan, int p_plan_id, const Ref<SceneState> &p_override_state, int p_override_node_idx, HashMap<const SceneState *, RuntimePlanSourceStateCache> &r_source_state_caches) const;
+	int _append_runtime_plan_node(const Ref<SceneInstantiationPlan> &p_runtime_plan, const Ref<SceneState> &p_source_state, int p_source_node_idx, int p_parent_plan_id, SceneInstantiationPlanNodeOrigin p_origin, HashMap<const SceneState *, RuntimePlanSourceStateCache> &r_source_state_caches, const NodePath &p_source_path_override = NodePath(), const StringName &p_name_override = StringName()) const;
 	bool _runtime_plan_requires_legacy_connection_fallback(const Ref<SceneInstantiationPlan> &p_runtime_plan) const;
 	void _apply_runtime_plan_connections(const Ref<SceneInstantiationPlan> &p_runtime_plan, const HashMap<int, ObjectID> &p_materialized_plan_nodes, GenEditState p_edit_state) const;
 	bool _runtime_plan_requires_legacy_fallback(const Ref<SceneInstantiationPlan> &p_runtime_plan) const;
@@ -312,6 +322,7 @@ class SceneInstantiationPlan : public RefCounted {
 		HashMap<StringName, Variant> properties;
 		HashSet<StringName> deferred_node_properties;
 		SceneInstantiationPlanNodeOrigin origin = SCENE_INSTANTIATION_PLAN_NODE_ORIGIN_LOCAL;
+		int duplicated_from_plan_id = -1;
 		bool instance_root = false;
 		bool pruned = false;
 		bool flattened = false;
@@ -320,10 +331,14 @@ class SceneInstantiationPlan : public RefCounted {
 	Vector<PlanNodeData> plan_nodes;
 	// The next number to try for a child whose name is taken, by parent and by the name without its number.
 	HashMap<int, HashMap<StringName, int64_t>> next_child_name_numbers;
+	HashMap<NodePath, HashSet<int>> source_path_index;
 	int root_plan_id = -1;
 
 	const PlanNodeData *_get_node_data(int p_plan_id) const;
 	PlanNodeData *_get_node_data_w(int p_plan_id);
+	void _index_source_path(int p_plan_id, const NodePath &p_source_path);
+	void _unindex_source_path(int p_plan_id, const NodePath &p_source_path);
+	int _find_node_by_source_path(const NodePath &p_source_path) const;
 	Ref<SceneInstantiationPlanNode> _make_node_ref(int p_plan_id) const;
 	void _detach_from_parent(int p_plan_id);
 	int _duplicate_node_subtree(int p_plan_id, int p_parent_plan_id);

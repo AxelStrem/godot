@@ -39,7 +39,6 @@ TEST_FORCE_LINK(test_packed_scene)
 #include "core/io/resource_saver.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
-#include "scene/main/instance_placeholder.h"
 #include "scene/resources/packed_scene.h"
 #include "tests/test_utils.h"
 
@@ -462,6 +461,28 @@ public:
 				child_plan->prune();
 			}
 		}
+	}
+};
+
+class NoopPlanningNode : public Node {
+	GDCLASS(NoopPlanningNode, Node);
+
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("_customize_scene_instantiation", "plan"), &NoopPlanningNode::_customize_scene_instantiation);
+	}
+
+public:
+	static NoopPlanningNode *create_registered() {
+		static bool registered = false;
+		if (!registered) {
+			GDREGISTER_CLASS(NoopPlanningNode);
+			registered = true;
+		}
+		return memnew(NoopPlanningNode);
+	}
+
+	void _customize_scene_instantiation(const Ref<SceneInstantiationPlanNode> &p_plan) {
+		(void)p_plan;
 	}
 };
 
@@ -1345,18 +1366,20 @@ TEST_CASE("[PackedScene] Runtime plan customization keeps instance placeholders"
 	ExtractingPlanningNode *instance = Object::cast_to<ExtractingPlanningNode>(packed_scene.instantiate());
 	REQUIRE(instance != nullptr);
 	CHECK(instance->get_node_or_null(NodePath("Deferred")) == nullptr);
-	InstancePlaceholder *placeholder = Object::cast_to<InstancePlaceholder>(instance->get_node_or_null(NodePath("Placeholder")));
+	Node *placeholder = instance->get_node_or_null(NodePath("Placeholder"));
 	REQUIRE(placeholder != nullptr);
-	CHECK_EQ(placeholder->get_instance_path(), "res://placeholder_target.tscn");
+	CHECK_EQ(placeholder->get_class(), "InstancePlaceholder");
+	CHECK_EQ(placeholder->call("get_instance_path"), Variant("res://placeholder_target.tscn"));
 	CHECK_EQ(placeholder->get_owner(), instance);
 
 	Ref<PackedScene> extracted_scene = instance->get_extracted_scene();
 	REQUIRE(extracted_scene.is_valid());
 	Node *extracted = extracted_scene->instantiate();
 	REQUIRE(extracted != nullptr);
-	InstancePlaceholder *extracted_placeholder = Object::cast_to<InstancePlaceholder>(extracted->get_node_or_null(NodePath("Placeholder")));
+	Node *extracted_placeholder = extracted->get_node_or_null(NodePath("Placeholder"));
 	REQUIRE(extracted_placeholder != nullptr);
-	CHECK_EQ(extracted_placeholder->get_instance_path(), "res://placeholder_target.tscn");
+	CHECK_EQ(extracted_placeholder->get_class(), "InstancePlaceholder");
+	CHECK_EQ(extracted_placeholder->call("get_instance_path"), Variant("res://placeholder_target.tscn"));
 
 	memdelete(scene);
 	memdelete(instance);
@@ -1424,6 +1447,67 @@ TEST_CASE("[PackedScene] Runtime plan customization preserves persistent connect
 
 	instanced_emitter->emit_ping();
 	CHECK(instanced_receiver->was_received());
+
+	memdelete(scene);
+	memdelete(instance);
+}
+
+TEST_CASE("[PackedScene] Runtime plan customization preserves persistent connections for duplicated subtrees") {
+	PlanningNode *scene = PlanningNode::create_registered();
+	scene->set_name("Scene");
+	scene->set_duplicate_count(2);
+
+	PlanningLeaf *template_root = PlanningLeaf::create_registered();
+	template_root->set_name("Template");
+	template_root->set_number(99);
+	scene->add_child(template_root);
+	template_root->set_owner(scene);
+
+	ConnectionEmitterNode *emitter = ConnectionEmitterNode::create_registered();
+	emitter->set_name("Emitter");
+	template_root->add_child(emitter);
+	emitter->set_owner(scene);
+
+	ConnectionReceiverNode *receiver = ConnectionReceiverNode::create_registered();
+	receiver->set_name("Receiver");
+	template_root->add_child(receiver);
+	receiver->set_owner(scene);
+
+	CHECK_EQ(emitter->connect("ping", Callable(receiver, "mark_received"), Object::CONNECT_PERSIST), OK);
+
+	PackedScene packed_scene;
+	CHECK_EQ(packed_scene.pack(scene), OK);
+
+	Node *instance = packed_scene.instantiate();
+	REQUIRE(instance != nullptr);
+
+	PlanningLeaf *template_0 = Object::cast_to<PlanningLeaf>(instance->get_node_or_null(NodePath("Template0")));
+	PlanningLeaf *template_1 = Object::cast_to<PlanningLeaf>(instance->get_node_or_null(NodePath("Template1")));
+	REQUIRE(template_0 != nullptr);
+	REQUIRE(template_1 != nullptr);
+
+	ConnectionEmitterNode *emitter_0 = Object::cast_to<ConnectionEmitterNode>(template_0->get_node_or_null(NodePath("Emitter")));
+	ConnectionReceiverNode *receiver_0 = Object::cast_to<ConnectionReceiverNode>(template_0->get_node_or_null(NodePath("Receiver")));
+	ConnectionEmitterNode *emitter_1 = Object::cast_to<ConnectionEmitterNode>(template_1->get_node_or_null(NodePath("Emitter")));
+	ConnectionReceiverNode *receiver_1 = Object::cast_to<ConnectionReceiverNode>(template_1->get_node_or_null(NodePath("Receiver")));
+	REQUIRE(emitter_0 != nullptr);
+	REQUIRE(receiver_0 != nullptr);
+	REQUIRE(emitter_1 != nullptr);
+	REQUIRE(receiver_1 != nullptr);
+
+	CHECK(emitter_0->is_connected("ping", Callable(receiver_0, "mark_received")));
+	CHECK_FALSE(emitter_0->is_connected("ping", Callable(receiver_1, "mark_received")));
+	CHECK(emitter_1->is_connected("ping", Callable(receiver_1, "mark_received")));
+	CHECK_FALSE(emitter_1->is_connected("ping", Callable(receiver_0, "mark_received")));
+
+	CHECK_FALSE(receiver_0->was_received());
+	CHECK_FALSE(receiver_1->was_received());
+	emitter_0->emit_ping();
+	CHECK(receiver_0->was_received());
+	CHECK_FALSE(receiver_1->was_received());
+
+	emitter_1->emit_ping();
+	CHECK(receiver_1->was_received());
 
 	memdelete(scene);
 	memdelete(instance);
@@ -1528,6 +1612,124 @@ TEST_CASE("[PackedScene] Runtime plan extraction can defer subtree instantiation
 	memdelete(instance);
 	memdelete(deferred_instance_a);
 	memdelete(deferred_instance_b);
+}
+
+TEST_CASE("[PackedScene] Runtime plan extraction preserves nested scene descendants") {
+	Node *nested_root = memnew(Node);
+	nested_root->set_name("NestedRoot");
+
+	PlanningLeaf *nested_leaf = PlanningLeaf::create_registered();
+	nested_leaf->set_name("NestedLeaf");
+	nested_leaf->set_number(42);
+	nested_root->add_child(nested_leaf);
+	nested_leaf->set_owner(nested_root);
+
+	Ref<PackedScene> nested_scene;
+	nested_scene.instantiate();
+	CHECK_EQ(nested_scene->pack(nested_root), OK);
+
+	const String nested_scene_path = TestUtils::get_temp_path("runtime_plan_extract_nested_scene_base.tscn");
+	CHECK_EQ(ResourceSaver::save(nested_scene, nested_scene_path), OK);
+
+	Error err = OK;
+	Ref<PackedScene> nested_scene_loaded = ResourceLoader::load(nested_scene_path, "PackedScene", ResourceFormatLoader::CacheMode::CACHE_MODE_IGNORE, &err);
+	CHECK_EQ(err, OK);
+	REQUIRE(nested_scene_loaded.is_valid());
+
+	ExtractingPlanningNode *scene = ExtractingPlanningNode::create_registered();
+	scene->set_name("Scene");
+
+	Node *deferred_root = memnew(Node);
+	deferred_root->set_name("Deferred");
+	scene->add_child(deferred_root);
+	deferred_root->set_owner(scene);
+
+	Node *nested_instance = nested_scene_loaded->instantiate(PackedScene::GEN_EDIT_STATE_INSTANCE);
+	REQUIRE(nested_instance != nullptr);
+	deferred_root->add_child(nested_instance);
+	nested_instance->set_owner(scene);
+
+	PackedScene packed_scene;
+	CHECK_EQ(packed_scene.pack(scene), OK);
+
+	ExtractingPlanningNode *instance = Object::cast_to<ExtractingPlanningNode>(packed_scene.instantiate());
+	REQUIRE(instance != nullptr);
+	CHECK(instance->get_node_or_null(NodePath("Deferred")) == nullptr);
+
+	Ref<PackedScene> extracted_scene = instance->get_extracted_scene();
+	REQUIRE(extracted_scene.is_valid());
+
+	Ref<SceneState> extracted_state = extracted_scene->get_state();
+	REQUIRE(extracted_state.is_valid());
+	CHECK_EQ(extracted_state->get_node_count(), 3);
+
+	Node *deferred_instance = extracted_scene->instantiate();
+	REQUIRE(deferred_instance != nullptr);
+
+	PlanningLeaf *extracted_leaf = Object::cast_to<PlanningLeaf>(deferred_instance->get_node_or_null(NodePath("NestedRoot/NestedLeaf")));
+	REQUIRE(extracted_leaf != nullptr);
+	if (extracted_leaf != nullptr) {
+		CHECK_EQ(extracted_leaf->get_number(), 42);
+	}
+
+	memdelete(nested_root);
+	memdelete(scene);
+	memdelete(instance);
+	memdelete(deferred_instance);
+	DirAccess::remove_file_or_error(nested_scene_path);
+}
+
+TEST_CASE("[PackedScene] Runtime plan instantiation preserves nested scene descendants") {
+	Node *nested_root = memnew(Node);
+	nested_root->set_name("NestedRoot");
+
+	PlanningLeaf *nested_leaf = PlanningLeaf::create_registered();
+	nested_leaf->set_name("NestedLeaf");
+	nested_leaf->set_number(42);
+	nested_root->add_child(nested_leaf);
+	nested_leaf->set_owner(nested_root);
+
+	Ref<PackedScene> nested_scene;
+	nested_scene.instantiate();
+	CHECK_EQ(nested_scene->pack(nested_root), OK);
+
+	const String nested_scene_path = TestUtils::get_temp_path("runtime_plan_noop_nested_scene_base.tscn");
+	CHECK_EQ(ResourceSaver::save(nested_scene, nested_scene_path), OK);
+
+	Error err = OK;
+	Ref<PackedScene> nested_scene_loaded = ResourceLoader::load(nested_scene_path, "PackedScene", ResourceFormatLoader::CacheMode::CACHE_MODE_IGNORE, &err);
+	CHECK_EQ(err, OK);
+	REQUIRE(nested_scene_loaded.is_valid());
+
+	NoopPlanningNode *scene = NoopPlanningNode::create_registered();
+	scene->set_name("Scene");
+
+	Node *deferred_root = memnew(Node);
+	deferred_root->set_name("Deferred");
+	scene->add_child(deferred_root);
+	deferred_root->set_owner(scene);
+
+	Node *nested_instance = nested_scene_loaded->instantiate(PackedScene::GEN_EDIT_STATE_INSTANCE);
+	REQUIRE(nested_instance != nullptr);
+	deferred_root->add_child(nested_instance);
+	nested_instance->set_owner(scene);
+
+	PackedScene packed_scene;
+	CHECK_EQ(packed_scene.pack(scene), OK);
+
+	NoopPlanningNode *instance = Object::cast_to<NoopPlanningNode>(packed_scene.instantiate());
+	REQUIRE(instance != nullptr);
+
+	PlanningLeaf *instanced_leaf = Object::cast_to<PlanningLeaf>(instance->get_node_or_null(NodePath("Deferred/NestedRoot/NestedLeaf")));
+	REQUIRE(instanced_leaf != nullptr);
+	if (instanced_leaf != nullptr) {
+		CHECK_EQ(instanced_leaf->get_number(), 42);
+	}
+
+	memdelete(nested_root);
+	memdelete(scene);
+	memdelete(instance);
+	DirAccess::remove_file_or_error(nested_scene_path);
 }
 
 TEST_CASE("[PackedScene] Runtime plan customization preserves root override connections for instanced scene roots") {
