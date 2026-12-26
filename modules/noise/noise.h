@@ -124,11 +124,6 @@ class Noise : public Resource {
 				return p_fg;
 			}
 			switch (format) {
-				case Image::FORMAT_L8: {
-					float bg = float(p_bg) / 255.0f;
-					float fg = float(p_fg) / 255.0f;
-					return T(CLAMP(Math::round(Math::lerp(bg, fg, t) * 255.0f), 0.0, 255.0));
-				}
 				case Image::FORMAT_L16: {
 					float bg = float(p_bg) / 65535.0f;
 					float fg = float(p_fg) / 65535.0f;
@@ -143,7 +138,7 @@ class Noise : public Resource {
 					return Math::lerp((float)p_bg, (float)p_fg, t);
 				}
 				default:
-					return _alpha_blend<T>(p_bg, p_fg, int(Math::round(t * 255.0f)));
+					return _alpha_blend<T>(p_bg, p_fg, int(t * 255.0f));
 			}
 		};
 		int pixel_size = Image::get_format_pixel_size(format);
