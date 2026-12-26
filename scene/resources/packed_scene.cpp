@@ -1784,7 +1784,6 @@ Ref<SceneInstantiationPlan> SceneState::_build_runtime_plan() const {
 	return runtime_plan;
 }
 
-
 const SceneState::RuntimePlanSourceStateCache *SceneState::_get_runtime_plan_source_state_cache(const Ref<SceneState> &p_source_state, HashMap<const SceneState *, RuntimePlanSourceStateCache> &r_source_state_caches) const {
 	const SceneState *source_state = p_source_state.ptr();
 	ERR_FAIL_NULL_V(source_state, nullptr);
