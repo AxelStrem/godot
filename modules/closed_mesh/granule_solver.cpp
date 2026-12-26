@@ -1273,11 +1273,11 @@ bool GranuleSettler::_make_probes(const GranuleState &p_state) {
 
 	// However many points a granule has, together they must not be so stiff that
 	// the steps are too long for them.
-	LocalVector<double> shares;
-	shares.resize_initialized(count);
+	LocalVector<double> point_shares;
+	point_shares.resize_initialized(count);
 	const double side = double(spacing) * spacing;
 	for (uint32_t i = 0; i < probe_points.size(); i++) {
-		shares[probe_skin.nearest[i]] += areas[i] / side;
+		point_shares[probe_skin.nearest[i]] += areas[i] / side;
 	}
 	// The edges of the obstacles have points of their own, which are given their
 	// place on this body when they come near.
@@ -1286,15 +1286,15 @@ bool GranuleSettler::_make_probes(const GranuleState &p_state) {
 		Probe &probe = probes[i];
 		probe.granule = probe_skin.nearest[i];
 		_tie_probe(probe, probe_points[i]);
-		probe.share = areas[i] / side * MIN(1.0, 2.0 / MAX(shares[probe.granule], 1e-9));
+		probe.share = areas[i] / side * MIN(1.0, 2.0 / MAX(point_shares[probe.granule], 1e-9));
 	}
 	return !_is_cancelled();
 }
 
 void GranuleSettler::_move_plates(double p_time) {
-	const PlateMotion *motions[MOVER_MAX] = { nullptr, &options.floor, &options.lid };
+	const PlateMotion *plates[MOVER_MAX] = { nullptr, &options.floor, &options.lid };
 	for (int m = MOVER_FLOOR; m < MOVER_MAX; m++) {
-		const PlateMotion &motion = *motions[m];
+		const PlateMotion &motion = *plates[m];
 		if (motion.is_empty()) {
 			continue;
 		}
@@ -1563,14 +1563,14 @@ void GranuleSettler::_update_stresses() {
 			for (int c = 0; c < 3; c++) {
 				elastic.c[c] = elastic.c[c] * inverse_scale;
 			}
-			const Lanes xx = elastic.c[0].dot(elastic.c[0]) * half;
-			const Lanes yy = elastic.c[1].dot(elastic.c[1]) * half;
-			const Lanes zz = elastic.c[2].dot(elastic.c[2]) * half;
-			const Lanes xy = elastic.c[0].dot(elastic.c[1]) * half;
-			const Lanes xz = elastic.c[0].dot(elastic.c[2]) * half;
-			const Lanes yz = elastic.c[1].dot(elastic.c[2]) * half;
-			const Lanes mean = (xx + yy + zz) * third;
-			Mat3x4 strain = { { { xx - mean, xy, xz }, { xy, yy - mean, yz }, { xz, yz, zz - mean } } };
+			const Lanes strain_xx = elastic.c[0].dot(elastic.c[0]) * half;
+			const Lanes strain_yy = elastic.c[1].dot(elastic.c[1]) * half;
+			const Lanes strain_zz = elastic.c[2].dot(elastic.c[2]) * half;
+			const Lanes strain_xy = elastic.c[0].dot(elastic.c[1]) * half;
+			const Lanes strain_xz = elastic.c[0].dot(elastic.c[2]) * half;
+			const Lanes strain_yz = elastic.c[1].dot(elastic.c[2]) * half;
+			const Lanes mean = (strain_xx + strain_yy + strain_zz) * third;
+			Mat3x4 strain = { { { strain_xx - mean, strain_xy, strain_xz }, { strain_xy, strain_yy - mean, strain_yz }, { strain_xz, strain_yz, strain_zz - mean } } };
 			const Lanes size = (strain.c[0].dot(strain.c[0]) + strain.c[1].dot(strain.c[1]) + strain.c[2].dot(strain.c[2])).sqrt();
 			// By the measure of von Mises.
 			const Lanes stress = Lanes::all(2.0f * 1.2247449f) * modulus * size;
@@ -1607,11 +1607,11 @@ void GranuleSettler::_update_stresses() {
 		} else {
 			area = deformation.cofactors();
 		}
-		const Mat3x4 growing = p_fetch.link.straight ? area.stretched(shapes_p[p_group]) : area * Mat3x4::load(shapes_p[p_group]);
+		const Mat3x4 growth = p_fetch.link.straight ? area.stretched(shapes_p[p_group]) : area * Mat3x4::load(shapes_p[p_group]);
 		const Lanes bond = Lanes::all(-2.0f / bond_norm * granule_volume) * modulus * scale * scale;
 		for (int c = 0; c < 3; c++) {
 			const Lanes side = Lanes::all(cell[c]);
-			const Vec3x4 column = (growing.c[c] * pressure + rest.c[c] * bond) * side;
+			const Vec3x4 column = (growth.c[c] * pressure + rest.c[c] * bond) * side;
 			column.x.store(stresses_p[c * 3][p_group]);
 			column.y.store(stresses_p[c * 3 + 1][p_group]);
 			column.z.store(stresses_p[c * 3 + 2][p_group]);
@@ -1620,7 +1620,7 @@ void GranuleSettler::_update_stresses() {
 }
 
 GranuleSettler::Contact &GranuleSettler::_add_contact(int32_t p_probe, int32_t p_surface, int32_t p_mover, const Vec3d &p_normal, double p_distance, float p_friction, uint32_t p_old) {
-	Contact contact;
+	Contact contact = {};
 	contact.probe = p_probe;
 	contact.surface = p_surface;
 	contact.mover = p_mover;

@@ -142,6 +142,7 @@
 /modules/jolt_physics/                        @godotengine/physics @godotengine/jolt-physics
 
 ## Rendering
+/modules/closed_mesh/                         @godotengine/rendering
 /modules/glslang/                             @godotengine/rendering
 /modules/lightmapper_rd/                      @godotengine/rendering
 /modules/meshoptimizer/                       @godotengine/rendering

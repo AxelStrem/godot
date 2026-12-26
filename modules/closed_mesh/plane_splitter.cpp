@@ -303,6 +303,9 @@ void PlaneSplitter::_weld_runs() {
 void PlaneSplitter::_clip_ears(double p_tolerance) {
 	const uint32_t count = flattened.size();
 	ears.clear();
+	if (count < 3) {
+		return;
+	}
 	uint32_t next[MAX_SIMPLE_LOOP];
 	uint32_t previous[MAX_SIMPLE_LOOP];
 	int tiers[MAX_SIMPLE_LOOP];

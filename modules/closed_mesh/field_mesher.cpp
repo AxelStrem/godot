@@ -77,7 +77,7 @@ FieldMesher::FieldMesher() {
 				}
 			};
 			if (count == 2) {
-				int found[2];
+				int found[2] = {};
 				int n = 0;
 				for (int i = 0; i < 4; i++) {
 					if (in[i] != in[(i + 1) % 4]) {
