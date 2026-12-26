@@ -189,6 +189,19 @@ void RendererCanvasCull::_mark_ysort_dirty(RendererCanvasCull::Item *ysort_owner
 	} while (ysort_owner && ysort_owner->sort_y);
 }
 
+// Whether all the item has to draw is the rect added for its canvas group, rather than anything of the user's.
+static bool _has_only_canvas_group_rect(const RendererCanvasRender::Item *p_item) {
+	const RendererCanvasRender::Item::Command *command = p_item->commands;
+	return command != nullptr && command->next == nullptr && command->type == RendererCanvasRender::Item::Command::TYPE_RECT && (static_cast<const RendererCanvasRender::Item::CommandRect *>(command)->flags & RendererCanvasRender::CANVAS_RECT_IS_GROUP);
+}
+
+// Clears the commands, but keeps the clip: the user only sets it again when redrawing.
+static void _clear_canvas_group_rect(RendererCanvasRender::Item *p_item) {
+	const bool clip = p_item->clip;
+	p_item->clear();
+	p_item->clip = clip;
+}
+
 void RendererCanvasCull::_attach_canvas_item_for_draw(RendererCanvasCull::Item *ci, RendererCanvasCull::Item *p_canvas_clip, RendererCanvasRender::Item **r_z_list, RendererCanvasRender::Item **r_z_last_list, const Transform2D &p_transform, const Rect2 &p_clip_rect, Rect2 p_global_rect, const Color &p_modulate, int p_z, RendererCanvasCull::Item *p_material_owner, bool p_use_canvas_group, RendererCanvasRender::Item *r_canvas_group_from) {
 	if (ci->copy_back_buffer) {
 		ci->copy_back_buffer->screen_rect = p_transform.xform(ci->copy_back_buffer->rect).intersection(p_clip_rect);
@@ -222,9 +235,9 @@ void RendererCanvasCull::_attach_canvas_item_for_draw(RendererCanvasCull::Item *
 
 			// We have two choices now, if user has drawn something, we must assume users wants to draw the "mask", so compute the size based on this.
 			// If nothing has been drawn, we just take it over and draw it ourselves.
-			if (ci->canvas_group->fit_empty && (ci->commands == nullptr || (ci->commands->next == nullptr && ci->commands->type == RendererCanvasCull::Item::Command::TYPE_RECT && (static_cast<RendererCanvasCull::Item::CommandRect *>(ci->commands)->flags & RendererCanvasRender::CANVAS_RECT_IS_GROUP)))) {
+			if (ci->canvas_group->fit_empty && (ci->commands == nullptr || _has_only_canvas_group_rect(ci))) {
 				// No commands, or sole command is the one used to draw, so we (re)create the draw command.
-				ci->clear();
+				_clear_canvas_group_rect(ci);
 
 				if (rect_accum == Rect2()) {
 					rect_accum.size = Size2(1, 1);
@@ -2072,6 +2085,11 @@ void RendererCanvasCull::canvas_item_transform_physics_interpolation(RID p_item,
 void RendererCanvasCull::canvas_item_set_canvas_group_mode(RID p_item, RSE::CanvasGroupMode p_mode, float p_clear_margin, bool p_fit_empty, float p_fit_margin, bool p_blur_mipmaps) {
 	Item *canvas_item = canvas_item_owner.get_or_null(p_item);
 	ERR_FAIL_NULL(canvas_item);
+
+	if ((p_mode == RSE::CANVAS_GROUP_MODE_DISABLED || !p_fit_empty) && _has_only_canvas_group_rect(canvas_item)) {
+		// Nothing will renew the group's rect from here on, so it would be drawn as if it were the user's.
+		_clear_canvas_group_rect(canvas_item);
+	}
 
 	if (p_mode == RSE::CANVAS_GROUP_MODE_DISABLED) {
 		if (canvas_item->canvas_group != nullptr) {
