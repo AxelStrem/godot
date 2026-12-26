@@ -1567,7 +1567,8 @@ void SceneTreeDock::_tool_selected(int p_tool, bool p_confirm_override) {
 			}
 		} break;
 		case TOOL_TOGGLE_EXPOSED_TO_OWNER: {
-			const List<Node *>::Element *first_selected = editor_selection->get_top_selected_node_list().front();
+			const List<Node *> top_selection = editor_selection->get_top_selected_node_list();
+			const List<Node *>::Element *first_selected = top_selection.front();
 			if (first_selected == nullptr) {
 				return;
 			}
