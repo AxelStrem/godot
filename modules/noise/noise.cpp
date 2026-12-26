@@ -87,8 +87,8 @@ uint8_t Noise::_alpha_blend<uint8_t>(uint8_t p_bg, uint8_t p_fg, int p_alpha) co
 Vector<Ref<Image>> Noise::_get_image(int p_width, int p_height, int p_depth, bool p_invert, bool p_in_3d_space, bool p_normalize, Image::Format p_format) const {
 	ERR_FAIL_COND_V(p_width <= 0 || p_height <= 0 || p_depth <= 0, Vector<Ref<Image>>());
 
-	auto is_supported_format = [](Image::Format p_format) {
-		return p_format == Image::FORMAT_L8 || p_format == Image::FORMAT_L16 || p_format == Image::FORMAT_LH || p_format == Image::FORMAT_LF;
+	auto is_supported_format = [](Image::Format p_requested) {
+		return p_requested == Image::FORMAT_L8 || p_requested == Image::FORMAT_L16 || p_requested == Image::FORMAT_LH || p_requested == Image::FORMAT_LF;
 	};
 
 	Image::Format format = p_format;
