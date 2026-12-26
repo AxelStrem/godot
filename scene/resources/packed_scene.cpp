@@ -1801,7 +1801,14 @@ const SceneState::RuntimePlanSourceStateCache *SceneState::_get_runtime_plan_sou
 
 	HashMap<NodePath, int> node_path_to_idx;
 	for (int node_idx = 0; node_idx < p_source_state->nodes.size(); node_idx++) {
-		cache.node_paths.write[node_idx] = p_source_state->get_node_path(node_idx);
+		NodePath path = p_source_state->get_node_path(node_idx);
+		if (!path.is_empty()) {
+			// A parent stored as a path starts with a period when it was read from a text scene, but not when it
+			// was written by pack(). Plan paths are compared name by name, so they all have to be in one form.
+			// get_node_path() returns a path of its own, so the stored one is not changed here.
+			path.prepend_period();
+		}
+		cache.node_paths.write[node_idx] = path;
 		cache.parent_paths.write[node_idx] = _get_runtime_plan_parent_path(cache.node_paths[node_idx]);
 		node_path_to_idx.insert(cache.node_paths[node_idx], node_idx);
 	}
@@ -1838,7 +1845,7 @@ const SceneState::RuntimePlanSourceStateCache *SceneState::_get_runtime_plan_sou
 				continue;
 			}
 
-			const int *resolved_parent_node_idx = node_path_to_idx.getptr(p_source_state->node_paths[parent_path_idx]);
+			const int *resolved_parent_node_idx = node_path_to_idx.getptr(cache.parent_paths[node_idx]);
 			if (resolved_parent_node_idx == nullptr) {
 				continue;
 			}
@@ -2050,6 +2057,7 @@ Ref<PackedScene> SceneState::_extract_runtime_plan_scene(const Ref<SceneInstanti
 	ERR_FAIL_NULL_V(source_plan_node, Ref<PackedScene>());
 	ERR_FAIL_COND_V(source_plan_node->pruned || source_plan_node->flattened, Ref<PackedScene>());
 	ERR_FAIL_COND_V(source_plan_node->source_state.is_null(), Ref<PackedScene>());
+	ERR_FAIL_COND_V_MSG(source_plan_node->source_state->is_node_instance_placeholder(source_plan_node->source_node_idx), Ref<PackedScene>(), "Cannot extract an instance placeholder, as it cannot be the root of a scene. Load the scene it stands for instead.");
 
 	Vector<DeferredNodePathProperties> deferred_node_paths;
 	HashMap<Node *, HashMap<Ref<Resource>, Ref<Resource>>> resources_local_to_scenes;
@@ -2446,7 +2454,9 @@ int SceneState::_append_runtime_plan_node(const Ref<SceneInstantiationPlan> &p_r
 
 	const StringName node_name = p_name_override == StringName() ? p_source_state->get_node_name(p_source_node_idx) : p_name_override;
 	StringName node_type = p_source_state->get_node_type(p_source_node_idx);
-	if (node_type == StringName() && source_node.type == TYPE_INSTANTIATED) {
+	if (p_source_state->is_node_instance_placeholder(p_source_node_idx)) {
+		node_type = InstancePlaceholder::get_class_static();
+	} else if (node_type == StringName() && source_node.type == TYPE_INSTANTIATED) {
 		node_type = StringName("TYPE_INSTANTIATED");
 	}
 
@@ -2495,11 +2505,12 @@ bool SceneState::_runtime_plan_requires_legacy_fallback(const Ref<SceneInstantia
 		}
 
 		const NodeData &source_node = source_state->nodes[plan_node.source_node_idx];
-		// Expanded instance roots and TYPE_INSTANTIATED override stubs are already
-		// represented in the runtime plan. Only unresolved scene-instance records,
-		// such as placeholders that could not be expanded into plan nodes, still
-		// need the legacy instantiate path.
-		if (source_node.instance >= 0 && !plan_node.instance_root) {
+		// Expanded instance roots, TYPE_INSTANTIATED override stubs and instance
+		// placeholders are already represented in the runtime plan. Only unresolved
+		// scene-instance records, such as missing scenes, or placeholders that are
+		// to be loaded at once, still need the legacy instantiate path.
+		const bool is_plan_placeholder = !disable_placeholders && source_state->is_node_instance_placeholder(plan_node.source_node_idx);
+		if (source_node.instance >= 0 && !plan_node.instance_root && !is_plan_placeholder) {
 			return true;
 		}
 
@@ -2809,9 +2820,11 @@ bool SceneState::_runtime_plan_uses_customization(const Ref<SceneInstantiationPl
 		}
 
 		if (plan_node.properties.has(CoreStringName(script))) {
-			Ref<Script> script = plan_node.properties[CoreStringName(script)];
-			if (script.is_valid() && (script->has_method(SNAME("_customize_scene_instantiation")) || script->has_method(SNAME("_filter_scene_children")))) {
-				return true;
+			// Script::has_method() only knows the script's own methods, so inherited hooks are looked for in its bases.
+			for (Ref<Script> script = plan_node.properties[CoreStringName(script)]; script.is_valid(); script = script->get_base_script()) {
+				if (script->has_method(SNAME("_customize_scene_instantiation")) || script->has_method(SNAME("_filter_scene_children"))) {
+					return true;
+				}
 			}
 		}
 	}
@@ -2904,6 +2917,69 @@ void SceneState::_apply_legacy_filter_to_runtime_plan(Node *p_node, const Ref<Sc
 	}
 }
 
+StringName SceneState::_get_runtime_plan_free_child_name(const Ref<SceneInstantiationPlan> &p_runtime_plan, int p_plan_id, const Node *p_parent) const {
+	const SceneInstantiationPlan::PlanNodeData *plan_node = p_runtime_plan->_get_node_data(p_plan_id);
+	ERR_FAIL_NULL_V(plan_node, StringName());
+	if (!p_parent->data.children.has(plan_node->name)) {
+		return plan_node->name;
+	}
+
+	// Siblings yet to be added keep the names they were given, as node paths may refer to them.
+	const SceneInstantiationPlan::PlanNodeData *parent_plan_node = p_runtime_plan->_get_node_data(plan_node->parent_plan_id);
+	auto is_planned = [&](const StringName &p_name) {
+		if (parent_plan_node) {
+			for (int sibling_plan_id : parent_plan_node->child_plan_ids) {
+				const SceneInstantiationPlan::PlanNodeData *sibling = p_runtime_plan->_get_node_data(sibling_plan_id);
+				if (sibling && sibling->name == p_name) {
+					return true;
+				}
+			}
+		}
+		return false;
+	};
+
+	// The name depends on the plan alone, so that every peer of a networked game gets the same one.
+	const String name = plan_node->name;
+	const String base_name = name.rstrip("0123456789");
+	int64_t &number = p_runtime_plan->next_child_name_numbers[plan_node->parent_plan_id][base_name];
+	number = MAX(number, MAX(name.substr(base_name.length()).to_int() + 1, 2));
+	StringName free_name;
+	do {
+		free_name = base_name + itos(number++);
+	} while (p_parent->data.children.has(free_name) || is_planned(free_name));
+	return free_name;
+}
+
+void SceneState::_acquire_runtime_plan_unique_name(const Ref<SceneInstantiationPlan> &p_runtime_plan, int p_plan_id, Node *p_node, const HashMap<int, ObjectID> *p_materialized_plan_nodes) const {
+	Node **holder = p_node->data.owner->data.owned_unique_nodes.getptr(UNIQUE_NODE_PREFIX + String(p_node->data.name));
+	if (holder && *holder != p_node) {
+		// A hook cannot avoid copying a unique name along with its node, so a copy gives way without a warning.
+		const SceneInstantiationPlan::PlanNodeData *plan_node = p_runtime_plan->_get_node_data(p_plan_id);
+		if (plan_node && plan_node->origin == SCENE_INSTANTIATION_PLAN_NODE_ORIGIN_DUPLICATED) {
+			p_node->data.unique_name_in_owner = false;
+			return;
+		}
+
+		// A copy may have been given this name before the node it was written for was added.
+		if (p_materialized_plan_nodes) {
+			const ObjectID holder_id = (*holder)->get_instance_id();
+			for (const KeyValue<int, ObjectID> &E : *p_materialized_plan_nodes) {
+				if (E.value != holder_id) {
+					continue;
+				}
+				const SceneInstantiationPlan::PlanNodeData *holder_plan_node = p_runtime_plan->_get_node_data(E.key);
+				if (holder_plan_node && holder_plan_node->origin == SCENE_INSTANTIATION_PLAN_NODE_ORIGIN_DUPLICATED) {
+					Node *copy = *holder;
+					copy->_release_unique_name_in_owner();
+					copy->data.unique_name_in_owner = false;
+				}
+				break;
+			}
+		}
+	}
+	p_node->_acquire_unique_name_in_owner();
+}
+
 Node *SceneState::_materialize_runtime_plan_node(const Ref<SceneInstantiationPlan> &p_runtime_plan, int p_plan_id, Node *p_parent, Node *p_root, Node *p_source_root, Vector<DeferredNodePathProperties> *p_deferred_node_paths, HashMap<Node *, HashMap<Ref<Resource>, Ref<Resource>>> *p_resources_local_to_scenes, HashMap<int, ObjectID> *p_materialized_plan_nodes, GenEditState p_edit_state, bool p_apply_customization) const {
 	ERR_FAIL_COND_V(p_runtime_plan.is_null(), nullptr);
 
@@ -2918,7 +2994,21 @@ Node *SceneState::_materialize_runtime_plan_node(const Ref<SceneInstantiationPla
 	ERR_FAIL_COND_V(plan_node->source_node_idx < 0 || plan_node->source_node_idx >= source_state->nodes.size(), nullptr);
 	const NodeData &source_node = source_state->nodes[plan_node->source_node_idx];
 
-	Object *obj = ::ClassDB::instantiate(plan_node->type);
+	Object *obj = nullptr;
+	if (source_state->is_node_instance_placeholder(plan_node->source_node_idx)) {
+		// ClassDB cannot instantiate this class.
+		InstancePlaceholder *placeholder = memnew(InstancePlaceholder);
+		const String scene_path = source_state->get_node_instance_placeholder(plan_node->source_node_idx);
+		placeholder->set_instance_path(scene_path);
+		placeholder->set_scene_instance_load_placeholder(true);
+		if (!p_apply_customization) {
+			// An extracted scene is packed again, and packing takes a placeholder's path from here.
+			placeholder->set_scene_file_path(scene_path);
+		}
+		obj = placeholder;
+	} else {
+		obj = ::ClassDB::instantiate(plan_node->type);
+	}
 	Node *node = Object::cast_to<Node>(obj);
 	if (!node) {
 		if (obj) {
@@ -3059,7 +3149,13 @@ Node *SceneState::_materialize_runtime_plan_node(const Ref<SceneInstantiationPla
 		p_materialized_plan_nodes->insert(p_plan_id, node->get_instance_id());
 	}
 	if (p_parent) {
-		p_parent->_add_child_nocheck(node, plan_node->name);
+		// Two siblings of one name would share one entry in their parent, and the one that lost it would never be freed.
+		const StringName child_name = _get_runtime_plan_free_child_name(p_runtime_plan, p_plan_id, p_parent);
+		if (child_name != plan_node->name) {
+			p_runtime_plan->_rename_node(p_plan_id, child_name);
+			plan_node = p_runtime_plan->_get_node_data(p_plan_id);
+		}
+		p_parent->_add_child_nocheck(node, child_name);
 	}
 
 	const NodePath owner_path = plan_node->owner_path;
@@ -3072,6 +3168,9 @@ Node *SceneState::_materialize_runtime_plan_node(const Ref<SceneInstantiationPla
 		}
 		if (owner) {
 			node->_set_owner_nocheck(owner);
+			if (node->data.unique_name_in_owner) {
+				_acquire_runtime_plan_unique_name(p_runtime_plan, p_plan_id, node, p_materialized_plan_nodes);
+			}
 		}
 	}
 

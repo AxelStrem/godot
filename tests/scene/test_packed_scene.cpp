@@ -95,6 +95,28 @@ public:
 	}
 };
 
+class UnnamedCopyNode : public Node {
+	GDCLASS(UnnamedCopyNode, Node);
+
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("_customize_scene_instantiation", "plan"), &UnnamedCopyNode::_customize_scene_instantiation);
+	}
+
+public:
+	static UnnamedCopyNode *create_registered() {
+		static bool registered = false;
+		if (!registered) {
+			GDREGISTER_CLASS(UnnamedCopyNode);
+			registered = true;
+		}
+		return memnew(UnnamedCopyNode);
+	}
+
+	void _customize_scene_instantiation(const Ref<SceneInstantiationPlanNode> &p_plan) {
+		p_plan->get_child(0)->duplicate(1);
+	}
+};
+
 class PlanningLeaf : public Node {
 	GDCLASS(PlanningLeaf, Node);
 
@@ -1390,6 +1412,74 @@ TEST_CASE("[PackedScene] Runtime plan applies raw descendant overrides across in
 	DirAccess::remove_file_or_error(child_path);
 }
 
+TEST_CASE("[PackedScene] Runtime plan applies descendant overrides in a scene that was not saved") {
+	Node *sub_root = memnew(Node);
+	sub_root->set_name("Sub");
+
+	Node *sub_branch = memnew(Node);
+	sub_branch->set_name("Branch");
+	sub_root->add_child(sub_branch);
+	sub_branch->set_owner(sub_root);
+
+	PlanningLeaf *sub_leaf = PlanningLeaf::create_registered();
+	sub_leaf->set_name("Leaf");
+	sub_leaf->set_number(10);
+	sub_branch->add_child(sub_leaf);
+	sub_leaf->set_owner(sub_root);
+
+	Ref<PackedScene> sub_scene;
+	sub_scene.instantiate();
+	CHECK_EQ(sub_scene->pack(sub_root), OK);
+	memdelete(sub_root);
+
+	const String sub_path = TestUtils::get_temp_path("runtime_plan_unsaved_descendant_override_sub.tscn");
+	CHECK_EQ(ResourceSaver::save(sub_scene, sub_path), OK);
+	Error err = OK;
+	sub_scene = ResourceLoader::load(sub_path, "PackedScene", ResourceFormatLoader::CacheMode::CACHE_MODE_REPLACE, &err);
+	REQUIRE(err == OK);
+	REQUIRE(sub_scene.is_valid());
+
+	UnnamedCopyNode *scene = UnnamedCopyNode::create_registered();
+	scene->set_name("Root");
+
+	Node *copied = memnew(Node);
+	copied->set_name("Copied");
+	scene->add_child(copied);
+	copied->set_owner(scene);
+
+	Node *sub = sub_scene->instantiate();
+	REQUIRE(sub != nullptr);
+	scene->add_child(sub);
+	sub->set_owner(scene);
+	scene->set_editable_instance(sub, true);
+
+	// "Branch" has no change of its own, so it is not saved, and pack() stores it as a path.
+	PlanningLeaf *leaf = Object::cast_to<PlanningLeaf>(sub->get_node_or_null(NodePath("Branch/Leaf")));
+	REQUIRE(leaf != nullptr);
+	leaf->set_number(20);
+
+	Node *added = memnew(Node);
+	added->set_name("Added");
+	sub->get_node(NodePath("Branch"))->add_child(added);
+	added->set_owner(scene);
+
+	PackedScene packed_scene;
+	CHECK_EQ(packed_scene.pack(scene), OK);
+
+	Node *instance = packed_scene.instantiate();
+	REQUIRE(instance != nullptr);
+	CHECK_EQ(instance->get_child_count(), 3);
+
+	PlanningLeaf *instanced_leaf = Object::cast_to<PlanningLeaf>(instance->get_node_or_null(NodePath("Sub/Branch/Leaf")));
+	REQUIRE(instanced_leaf != nullptr);
+	CHECK_EQ(instanced_leaf->get_number(), 20);
+	CHECK(instance->get_node_or_null(NodePath("Sub/Branch/Added")) != nullptr);
+
+	memdelete(scene);
+	memdelete(instance);
+	DirAccess::remove_file_or_error(sub_path);
+}
+
 TEST_CASE("[PackedScene] Runtime plan tolerates unavailable node classes") {
 	const String scene_path = TestUtils::get_temp_path("runtime_plan_unknown_node_type.tscn");
 	Ref<FileAccess> scene_file = FileAccess::open(scene_path, FileAccess::WRITE);
@@ -1520,6 +1610,130 @@ TEST_CASE("[PackedScene] Runtime plan customization prunes and duplicates childr
 
 	memdelete(scene);
 	memdelete(instance);
+}
+
+TEST_CASE("[PackedScene] Runtime plan gives unnamed copies a free name") {
+	UnnamedCopyNode *scene = UnnamedCopyNode::create_registered();
+	scene->set_name("Root");
+
+	// "Copied2" is what the copy would be called if the scene did not use that name.
+	for (const char *child_name : { "Copied", "Copied2" }) {
+		Node *child = memnew(Node);
+		child->set_name(child_name);
+		scene->add_child(child);
+		child->set_owner(scene);
+	}
+
+	PackedScene packed_scene;
+	CHECK_EQ(packed_scene.pack(scene), OK);
+
+	Node *instance = packed_scene.instantiate();
+	REQUIRE(instance != nullptr);
+	REQUIRE_EQ(instance->get_child_count(), 3);
+
+	CHECK_EQ(instance->get_child(0)->get_name(), StringName("Copied"));
+	CHECK_EQ(instance->get_child(1)->get_name(), StringName("Copied3"));
+	CHECK_EQ(instance->get_child(2)->get_name(), StringName("Copied2"));
+	for (int i = 0; i < 3; i++) {
+		CHECK_EQ(instance->get_node_or_null(NodePath(instance->get_child(i)->get_name())), instance->get_child(i));
+	}
+
+	memdelete(scene);
+	memdelete(instance);
+}
+
+TEST_CASE("[PackedScene] Runtime plan registers unique names, and copies give way") {
+	UnnamedCopyNode *scene = UnnamedCopyNode::create_registered();
+	scene->set_name("Root");
+
+	Node *copied = memnew(Node);
+	copied->set_name("Unique");
+	scene->add_child(copied);
+	copied->set_owner(scene);
+	copied->set_unique_name_in_owner(true);
+
+	Node *inner = memnew(Node);
+	inner->set_name("Inner");
+	copied->add_child(inner);
+	inner->set_owner(scene);
+	inner->set_unique_name_in_owner(true);
+
+	Node *other = memnew(Node);
+	other->set_name("Other");
+	scene->add_child(other);
+	other->set_owner(scene);
+
+	// The copy is called "Unique2" as well, and is added first.
+	Node *authored = memnew(Node);
+	authored->set_name("Unique2");
+	other->add_child(authored);
+	authored->set_owner(scene);
+	authored->set_unique_name_in_owner(true);
+
+	PackedScene packed_scene;
+	CHECK_EQ(packed_scene.pack(scene), OK);
+
+	Node *instance = packed_scene.instantiate();
+	REQUIRE(instance != nullptr);
+	REQUIRE_EQ(instance->get_child_count(), 3);
+
+	Node *copy = instance->get_child(1);
+	CHECK_EQ(copy->get_name(), StringName("Unique2"));
+	CHECK_FALSE(copy->is_unique_name_in_owner());
+	REQUIRE_EQ(copy->get_child_count(), 1);
+	CHECK_FALSE(copy->get_child(0)->is_unique_name_in_owner());
+
+	CHECK_EQ(instance->get_node_or_null(NodePath("%Unique")), instance->get_child(0));
+	CHECK_EQ(instance->get_node_or_null(NodePath("%Inner")), instance->get_child(0)->get_child(0));
+	CHECK_EQ(instance->get_node_or_null(NodePath("%Unique2")), instance->get_child(2)->get_child(0));
+
+	memdelete(scene);
+	memdelete(instance);
+}
+
+TEST_CASE("[PackedScene] Runtime plan customization keeps instance placeholders") {
+	ExtractingPlanningNode *scene = ExtractingPlanningNode::create_registered();
+	scene->set_name("Scene");
+
+	Node *deferred_root = memnew(Node);
+	deferred_root->set_name("Deferred");
+	scene->add_child(deferred_root);
+	deferred_root->set_owner(scene);
+
+	// One placeholder stays in the scene, the other is extracted with its parent.
+	for (Node *parent : { (Node *)scene, deferred_root }) {
+		Node *child = memnew(Node);
+		child->set_name("Placeholder");
+		child->set_scene_file_path("res://placeholder_target.tscn");
+		child->set_scene_instance_load_placeholder(true);
+		parent->add_child(child);
+		child->set_owner(scene);
+	}
+
+	PackedScene packed_scene;
+	CHECK_EQ(packed_scene.pack(scene), OK);
+
+	ExtractingPlanningNode *instance = Object::cast_to<ExtractingPlanningNode>(packed_scene.instantiate());
+	REQUIRE(instance != nullptr);
+	CHECK(instance->get_node_or_null(NodePath("Deferred")) == nullptr);
+	Node *placeholder = instance->get_node_or_null(NodePath("Placeholder"));
+	REQUIRE(placeholder != nullptr);
+	CHECK_EQ(placeholder->get_class(), "InstancePlaceholder");
+	CHECK_EQ(placeholder->call("get_instance_path"), Variant("res://placeholder_target.tscn"));
+	CHECK_EQ(placeholder->get_owner(), instance);
+
+	Ref<PackedScene> extracted_scene = instance->get_extracted_scene();
+	REQUIRE(extracted_scene.is_valid());
+	Node *extracted = extracted_scene->instantiate();
+	REQUIRE(extracted != nullptr);
+	Node *extracted_placeholder = extracted->get_node_or_null(NodePath("Placeholder"));
+	REQUIRE(extracted_placeholder != nullptr);
+	CHECK_EQ(extracted_placeholder->get_class(), "InstancePlaceholder");
+	CHECK_EQ(extracted_placeholder->call("get_instance_path"), Variant("res://placeholder_target.tscn"));
+
+	memdelete(scene);
+	memdelete(instance);
+	memdelete(extracted);
 }
 
 TEST_CASE("[PackedScene] Runtime plan customization resolves deferred node properties") {
