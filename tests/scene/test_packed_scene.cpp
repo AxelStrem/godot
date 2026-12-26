@@ -2531,6 +2531,63 @@ TEST_CASE("[PackedScene] Runtime plan customization ignores unrelated instanced 
 	DirAccess::remove_file_or_error(editable_path);
 }
 
+TEST_CASE("[PackedScene] Runtime plan customization keeps groups added to an instance's nodes") {
+	Node *child_root = memnew(Node);
+	child_root->set_name("ChildRoot");
+	Node *leaf = memnew(Node);
+	leaf->set_name("Leaf");
+	leaf->add_to_group("own", true);
+	child_root->add_child(leaf);
+	leaf->set_owner(child_root);
+
+	Ref<PackedScene> child_scene;
+	child_scene.instantiate();
+	CHECK_EQ(child_scene->pack(child_root), OK);
+
+	const String child_path = TestUtils::get_temp_path("runtime_plan_added_groups_child.tscn");
+	CHECK_EQ(ResourceSaver::save(child_scene, child_path), OK);
+
+	Error err = OK;
+	Ref<PackedScene> child_scene_loaded = ResourceLoader::load(child_path, "PackedScene", ResourceFormatLoader::CacheMode::CACHE_MODE_IGNORE, &err);
+	REQUIRE(err == OK);
+	REQUIRE(child_scene_loaded.is_valid());
+
+	// Its customization makes the scene use the runtime plan, and keeps the only child.
+	NestedChoosingNode *outer_root = NestedChoosingNode::create_registered();
+	outer_root->set_name("OuterRoot");
+	outer_root->set_kept_child_name("Child");
+
+	const bool was_editor_hint = Engine::get_singleton()->is_editor_hint();
+	Engine::get_singleton()->set_editor_hint(true);
+	Node *child_instance = child_scene_loaded->instantiate(PackedScene::GEN_EDIT_STATE_INSTANCE);
+	REQUIRE(child_instance != nullptr);
+	child_instance->set_name("Child");
+	child_instance->add_to_group("added_to_root", true);
+	child_instance->get_node(NodePath("Leaf"))->add_to_group("added_to_leaf", true);
+	outer_root->add_child(child_instance);
+	child_instance->set_owner(outer_root);
+	outer_root->set_editable_instance(child_instance, true);
+
+	PackedScene outer_scene;
+	CHECK_EQ(outer_scene.pack(outer_root), OK);
+	Engine::get_singleton()->set_editor_hint(was_editor_hint);
+
+	Node *instance = outer_scene.instantiate();
+	REQUIRE(instance != nullptr);
+	Node *instanced_child = instance->get_node_or_null(NodePath("Child"));
+	REQUIRE(instanced_child != nullptr);
+	CHECK(instanced_child->is_in_group("added_to_root"));
+	Node *instanced_leaf = instance->get_node_or_null(NodePath("Child/Leaf"));
+	REQUIRE(instanced_leaf != nullptr);
+	CHECK(instanced_leaf->is_in_group("own"));
+	CHECK(instanced_leaf->is_in_group("added_to_leaf"));
+
+	memdelete(child_root);
+	memdelete(outer_root);
+	memdelete(instance);
+	DirAccess::remove_file_or_error(child_path);
+}
+
 TEST_CASE("[PackedScene] Set Path") {
 	// Create a scene to pack.
 	Node *scene = memnew(Node);
