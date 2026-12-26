@@ -1041,6 +1041,74 @@ TEST_CASE("[PackedScene] Runtime plan applies raw descendant overrides across in
 	DirAccess::remove_file_or_error(child_path);
 }
 
+TEST_CASE("[PackedScene] Runtime plan applies descendant overrides in a scene that was not saved") {
+	Node *sub_root = memnew(Node);
+	sub_root->set_name("Sub");
+
+	Node *sub_branch = memnew(Node);
+	sub_branch->set_name("Branch");
+	sub_root->add_child(sub_branch);
+	sub_branch->set_owner(sub_root);
+
+	PlanningLeaf *sub_leaf = PlanningLeaf::create_registered();
+	sub_leaf->set_name("Leaf");
+	sub_leaf->set_number(10);
+	sub_branch->add_child(sub_leaf);
+	sub_leaf->set_owner(sub_root);
+
+	Ref<PackedScene> sub_scene;
+	sub_scene.instantiate();
+	CHECK_EQ(sub_scene->pack(sub_root), OK);
+	memdelete(sub_root);
+
+	const String sub_path = TestUtils::get_temp_path("runtime_plan_unsaved_descendant_override_sub.tscn");
+	CHECK_EQ(ResourceSaver::save(sub_scene, sub_path), OK);
+	Error err = OK;
+	sub_scene = ResourceLoader::load(sub_path, "PackedScene", ResourceFormatLoader::CacheMode::CACHE_MODE_REPLACE, &err);
+	REQUIRE(err == OK);
+	REQUIRE(sub_scene.is_valid());
+
+	UnnamedCopyNode *scene = UnnamedCopyNode::create_registered();
+	scene->set_name("Root");
+
+	Node *copied = memnew(Node);
+	copied->set_name("Copied");
+	scene->add_child(copied);
+	copied->set_owner(scene);
+
+	Node *sub = sub_scene->instantiate();
+	REQUIRE(sub != nullptr);
+	scene->add_child(sub);
+	sub->set_owner(scene);
+	scene->set_editable_instance(sub, true);
+
+	// "Branch" has no change of its own, so it is not saved, and pack() stores it as a path.
+	PlanningLeaf *leaf = Object::cast_to<PlanningLeaf>(sub->get_node_or_null(NodePath("Branch/Leaf")));
+	REQUIRE(leaf != nullptr);
+	leaf->set_number(20);
+
+	Node *added = memnew(Node);
+	added->set_name("Added");
+	sub->get_node(NodePath("Branch"))->add_child(added);
+	added->set_owner(scene);
+
+	PackedScene packed_scene;
+	CHECK_EQ(packed_scene.pack(scene), OK);
+
+	Node *instance = packed_scene.instantiate();
+	REQUIRE(instance != nullptr);
+	CHECK_EQ(instance->get_child_count(), 3);
+
+	PlanningLeaf *instanced_leaf = Object::cast_to<PlanningLeaf>(instance->get_node_or_null(NodePath("Sub/Branch/Leaf")));
+	REQUIRE(instanced_leaf != nullptr);
+	CHECK_EQ(instanced_leaf->get_number(), 20);
+	CHECK(instance->get_node_or_null(NodePath("Sub/Branch/Added")) != nullptr);
+
+	memdelete(scene);
+	memdelete(instance);
+	DirAccess::remove_file_or_error(sub_path);
+}
+
 TEST_CASE("[PackedScene] Runtime plan tolerates unavailable node classes") {
 	const String scene_path = TestUtils::get_temp_path("runtime_plan_unknown_node_type.tscn");
 	Ref<FileAccess> scene_file = FileAccess::open(scene_path, FileAccess::WRITE);

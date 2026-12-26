@@ -154,6 +154,7 @@ private:
 	Node *_instantiate_legacy(GenEditState p_edit_state) const;
 	Node *_instantiate_runtime_plan(GenEditState p_edit_state) const;
 	Ref<SceneInstantiationPlan> _build_runtime_plan() const;
+	NodePath _get_runtime_plan_node_path(const Ref<SceneState> &p_source_state, int p_source_node_idx, bool p_for_parent = false) const;
 	Vector<int> _get_runtime_plan_direct_children(const Ref<SceneState> &p_source_state, int p_source_node_idx) const;
 	Vector<int> _get_runtime_plan_override_children(const Ref<SceneState> &p_source_state, int p_source_node_idx) const;
 	bool _runtime_plan_path_is_descendant(const NodePath &p_ancestor_path, const NodePath &p_descendant_path) const;
