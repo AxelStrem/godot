@@ -40,9 +40,12 @@ TEST_FORCE_LINK(test_packed_scene)
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "scene/2d/node_2d.h"
-#include "scene/3d/node_3d.h"
 #include "scene/resources/packed_scene.h"
 #include "tests/test_utils.h"
+
+#ifndef _3D_DISABLED
+#include "scene/3d/node_3d.h"
+#endif // _3D_DISABLED
 
 namespace TestPackedScene {
 
@@ -542,6 +545,7 @@ TEST_CASE("[PackedScene] Saving and reloading keeps untweaked base values") {
 	DirAccess::remove_file_or_error(scene_path);
 }
 
+#ifndef _3D_DISABLED
 TEST_CASE("[PackedScene] Saving and reloading keeps untweaked base values for local tweaked children") {
 	Node3D *scene = memnew(Node3D);
 	scene->set_name("TestScene");
@@ -583,6 +587,7 @@ TEST_CASE("[PackedScene] Saving and reloading keeps untweaked base values for lo
 	memdelete(instance);
 	DirAccess::remove_file_or_error(scene_path);
 }
+#endif // _3D_DISABLED
 
 TEST_CASE("[PackedScene] Signals Preserved when Packing Scene") {
 	// Create main scene
@@ -650,6 +655,8 @@ TEST_CASE("[PackedScene] Signals Preserved when Packing Scene") {
 	memdelete(main_scene_root);
 }
 
+// Only the editor can instantiate a scene to edit it.
+#ifdef TOOLS_ENABLED
 TEST_CASE("[PackedScene] Pack scene preserves host-owned children under exposed instance descendants") {
 	Node *sub_scene_root = memnew(Node);
 	sub_scene_root->set_name("SubSceneRoot");
@@ -886,6 +893,7 @@ TEST_CASE("[PackedScene] Nested exposed nodes can be re-exposed by the host scen
 	DirAccess::remove_file_or_error(scene_b_path);
 	DirAccess::remove_file_or_error(scene_c_path);
 }
+#endif // TOOLS_ENABLED
 
 TEST_CASE("[PackedScene] Clear Packed Scene") {
 	// Create a scene to pack.
@@ -981,6 +989,7 @@ TEST_CASE("[PackedScene] Instantiate Packed Scene With Children") {
 	memdelete(instance);
 }
 
+#ifdef TOOLS_ENABLED
 TEST_CASE("[PackedScene] Runtime plan keeps instanced child roots owned") {
 	Node *child_root = memnew(Node);
 	child_root->set_name("ChildRoot");
@@ -1032,6 +1041,7 @@ TEST_CASE("[PackedScene] Runtime plan keeps instanced child roots owned") {
 	memdelete(instance);
 	DirAccess::remove_file_or_error(child_path);
 }
+#endif // TOOLS_ENABLED
 
 TEST_CASE("[PackedScene] Runtime plan expands inherited roots before customization") {
 	PlanningNode *base_root = PlanningNode::create_registered();
@@ -1081,6 +1091,7 @@ TEST_CASE("[PackedScene] Runtime plan expands inherited roots before customizati
 	DirAccess::remove_file_or_error(inherited_path);
 }
 
+#ifdef TOOLS_ENABLED
 TEST_CASE("[PackedScene] Runtime plan merges nested wrapper scene root overrides") {
 	NestedChoosingNode *base_root = NestedChoosingNode::create_registered();
 	base_root->set_name("WrappedRoot");
@@ -1322,6 +1333,7 @@ TEST_CASE("[PackedScene] Runtime plan applies descendant overrides across inheri
 	DirAccess::remove_file_or_error(mid_path);
 	DirAccess::remove_file_or_error(child_path);
 }
+#endif // TOOLS_ENABLED
 
 TEST_CASE("[PackedScene] Runtime plan applies raw descendant overrides across inherited scenes") {
 	PlanningNode *base_root = PlanningNode::create_registered();
@@ -1738,6 +1750,7 @@ TEST_CASE("[PackedScene] Runtime plan extraction can defer subtree instantiation
 	memdelete(deferred_instance_b);
 }
 
+#ifdef TOOLS_ENABLED
 TEST_CASE("[PackedScene] Runtime plan extraction preserves nested scene descendants") {
 	Node *nested_root = memnew(Node);
 	nested_root->set_name("NestedRoot");
@@ -2042,6 +2055,7 @@ TEST_CASE("[PackedScene] Runtime plan customization preserves stacked root overr
 	DirAccess::remove_file_or_error(inner_override_path);
 	DirAccess::remove_file_or_error(outer_override_path);
 }
+#endif // TOOLS_ENABLED
 
 TEST_CASE("[PackedScene] Runtime plan customization duplicates local scene resources") {
 	PlanningNode *scene = PlanningNode::create_registered();
@@ -2086,6 +2100,7 @@ TEST_CASE("[PackedScene] Runtime plan customization duplicates local scene resou
 	memdelete(instance_b);
 }
 
+#ifdef TOOLS_ENABLED
 TEST_CASE("[PackedScene] Nested runtime plan customization merges instance children and owner overrides") {
 	NestedChoosingNode *internal_root = NestedChoosingNode::create_registered();
 	internal_root->set_name("NestedRoot");
@@ -2654,6 +2669,7 @@ TEST_CASE("[PackedScene] Runtime plan customization ignores unrelated instanced 
 	DirAccess::remove_file_or_error(custom_path);
 	DirAccess::remove_file_or_error(editable_path);
 }
+#endif // TOOLS_ENABLED
 
 TEST_CASE("[PackedScene] Set Path") {
 	// Create a scene to pack.

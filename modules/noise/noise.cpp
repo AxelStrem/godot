@@ -30,13 +30,12 @@
 
 #include "noise.h"
 
-#include <cstring>
-
 #include "core/math/math_funcs.h"
 #include "core/object/class_db.h"
 #include "core/string/print_string.h"
 
 #include <cfloat> // FLT_MAX
+#include <cstring>
 
 namespace {
 
@@ -136,7 +135,7 @@ static void blur_images_impl(Vector<Ref<Image>> &r_images, float p_strength, boo
 		ERR_CONTINUE(img->get_width() != width || img->get_height() != height);
 
 		const Vector<uint8_t> raw = img->get_data();
-		ERR_CONTINUE(raw.size() != width * height * sizeof(T));
+		ERR_CONTINUE(raw.size() != int64_t(width) * height * int64_t(sizeof(T)));
 		const T *src = reinterpret_cast<const T *>(raw.ptr());
 
 		Vector<T> dst;
@@ -214,7 +213,6 @@ void Noise::apply_blur(Vector<Ref<Image>> &r_images, float p_strength, bool p_wr
 	}
 }
 
-
 Vector<Ref<Image>> Noise::_get_seamless_image(int p_width, int p_height, int p_depth, bool p_invert, bool p_in_3d_space, real_t p_blend_skirt, bool p_normalize, Image::Format p_format) const {
 	ERR_FAIL_COND_V(p_width <= 0 || p_height <= 0 || p_depth <= 0, Vector<Ref<Image>>());
 
@@ -272,8 +270,8 @@ uint8_t Noise::_alpha_blend<uint8_t>(uint8_t p_bg, uint8_t p_fg, int p_alpha) co
 Vector<Ref<Image>> Noise::_get_image(int p_width, int p_height, int p_depth, bool p_invert, bool p_in_3d_space, bool p_normalize, Image::Format p_format) const {
 	ERR_FAIL_COND_V(p_width <= 0 || p_height <= 0 || p_depth <= 0, Vector<Ref<Image>>());
 
-	auto is_supported_format = [](Image::Format p_format) {
-		return p_format == Image::FORMAT_L8 || p_format == Image::FORMAT_L16 || p_format == Image::FORMAT_LH || p_format == Image::FORMAT_LF;
+	auto is_supported_format = [](Image::Format p_requested) {
+		return p_requested == Image::FORMAT_L8 || p_requested == Image::FORMAT_L16 || p_requested == Image::FORMAT_LH || p_requested == Image::FORMAT_LF;
 	};
 
 	Image::Format format = p_format;

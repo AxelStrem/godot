@@ -1,9 +1,31 @@
 /**************************************************************************/
-/*  spore_grid.cpp                                                         */
+/*  spore_grid.cpp                                                        */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
 /*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
 #include "spore_grid.h"
@@ -20,7 +42,7 @@
 static const float LEVEL_CELL_SIZE[4] = { 1.0f, 4.0f, 16.0f, 64.0f };
 static const float LEVEL_MAX_RADIUS[4] = { 2.0f, 8.0f, 32.0f, INFINITY };
 
-// Pre-computed neighbour offsets for a 3×3×3 cube (27 entries).
+// Pre-computed neighbor offsets for a 3×3×3 cube (27 entries).
 // We'll generate the ranges dynamically because they vary per query.
 
 // ---------------------------------------------------------------------------
@@ -74,7 +96,6 @@ void SporeGrid::remove(int32_t p_id) {
 }
 
 void SporeGrid::migrate(int32_t p_id, const Vector3 &p_old_pos, float p_old_radius, const Vector3 &p_new_pos, float p_new_radius) {
-	int old_level = _level_for_radius(p_old_radius);
 	int new_level = _level_for_radius(p_new_radius);
 	Vector3i new_key = _cell_key(p_new_pos, LEVEL_CELL_SIZE[new_level]);
 

@@ -926,7 +926,6 @@ LightmapGI::BakeError LightmapGI::_create_atlas_textures_runtime(const Ref<Light
 	ERR_FAIL_COND_V(images.is_empty(), BAKE_ERROR_CANT_CREATE_IMAGE);
 
 	const int slice_count = images.size();
-	const int slice_width = images[0]->get_width();
 	const int slice_height = images[0]->get_height();
 
 	const int slices_per_texture = Image::MAX_HEIGHT / slice_height;

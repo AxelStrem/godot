@@ -251,10 +251,10 @@ class Noise : public Resource {
 				Vector<uint8_t> skirt = images[(z - half_depth) + p_depth]->get_data();
 
 				int pixel_count = images[0]->get_width() * images[0]->get_height();
-				int pixel_size = Image::get_format_pixel_size(images[0]->get_format());
+				int image_pixel_size = Image::get_format_pixel_size(images[0]->get_format());
 
 				Vector<uint8_t> dest;
-				dest.resize(pixel_count * pixel_size);
+				dest.resize(pixel_count * image_pixel_size);
 
 				const T *bg_ptr = reinterpret_cast<const T *>(img.ptr());
 				const T *fg_ptr = reinterpret_cast<const T *>(skirt.ptr());
