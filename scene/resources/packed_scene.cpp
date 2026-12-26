@@ -1815,6 +1815,36 @@ Node *SceneState::_instantiate_runtime_plan(GenEditState p_edit_state, LocalVect
 		}
 	}
 
+	// PackedScene::instantiate() was not called for the instances, so tell them here, in the order it would have.
+	// It tells the root itself.
+	struct InstanceNotification {
+		int order = 0;
+		int plan_id = -1;
+		ObjectID node_id;
+
+		bool operator<(const InstanceNotification &p_other) const {
+			return order == p_other.order ? plan_id < p_other.plan_id : order < p_other.order;
+		}
+	};
+	LocalVector<InstanceNotification> instance_notifications;
+	for (const KeyValue<int, ObjectID> &E : materialized_plan_nodes) {
+		const SceneInstantiationPlan::PlanNodeData *plan_node = runtime_plan->_get_node_data(E.key);
+		if (!plan_node) {
+			continue;
+		}
+		for (int order : plan_node->instance_order) {
+			instance_notifications.push_back({ order, E.key, E.value });
+		}
+	}
+	instance_notifications.sort();
+	for (const InstanceNotification &instance_notification : instance_notifications) {
+		// A script told before may have freed it.
+		Node *node = ObjectDB::get_instance<Node>(instance_notification.node_id);
+		if (node) {
+			node->notification(Node::NOTIFICATION_SCENE_INSTANTIATED);
+		}
+	}
+
 	return root;
 }
 
@@ -2540,6 +2570,7 @@ int SceneState::_append_runtime_plan_node(const Ref<SceneInstantiationPlan> &p_r
 			const int scene_plan_id = p_source_node_idx == 0 ? plan_id : p_scene_plan_id;
 			plan_node->owner_path = owner_path;
 			plan_node->owner_scene_plan_id = scene_plan_id;
+			plan_node->instance_order.push_back(p_runtime_plan->instance_count++);
 			if (!instance_scene->is_built_in()) {
 				// An inherited scene comes after its base here, so the path is its own in the end.
 				plan_node->instance_scene_path = instance_scene->get_path();
