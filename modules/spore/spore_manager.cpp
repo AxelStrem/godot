@@ -1,41 +1,60 @@
 /**************************************************************************/
-/*  spore_manager.cpp                                                      */
+/*  spore_manager.cpp                                                     */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
 /*                        https://godotengine.org                         */
 /**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
 
 #include "spore_manager.h"
 
-#include <algorithm>
-#include <vector>
-
 #include "core/math/math_funcs.h"
+#include "core/object/class_db.h"
 #include "core/variant/array.h"
 #include "core/variant/dictionary.h"
 #include "core/variant/typed_array.h"
-#include "core/object/class_db.h"
+
+#include <algorithm>
+#include <vector>
 
 // ---------------------------------------------------------------------------
 // Growth parameters (mirrors GDScript constants)
 // ---------------------------------------------------------------------------
 
-static constexpr float MIN_RADIUS = 0.25f;
-
 // Minimum radius when a spore is force-limited by a ward.
 // Mirrors SporeConfig.WARD_MIN_SPORE_RADIUS in GDScript.
 static constexpr float MIN_FORCE_LIMITED_RADIUS = 0.1f;
 
-static constexpr float PULSE_FREQ = 3.0f;         // pulse oscillations per second
-static constexpr float PHASE2_PULSE_AMP = 0.1f;   // pulse amplitude during phase 2
-static constexpr float PHASE3_PULSE_AMP_INITIAL = 0.15f;  // pulse amp at start of phase 3
-static constexpr float PHASE4_PULSE_AMP = 0.05f;  // subtle pulse once mature
+static constexpr float PULSE_FREQ = 3.0f; // pulse oscillations per second
+static constexpr float PHASE2_PULSE_AMP = 0.1f; // pulse amplitude during phase 2
+static constexpr float PHASE3_PULSE_AMP_INITIAL = 0.15f; // pulse amp at start of phase 3
+static constexpr float PHASE4_PULSE_AMP = 0.05f; // subtle pulse once mature
 
 // Lifetime (seconds). When elapsed > lifetime, the spore is removed.
 static constexpr float STRAIN_LIFETIME = 120.0f;
 static constexpr float NORMAL_LIFETIME = 30.0f;
-static constexpr float SHORT_LIFETIME = 15.0f;
 
 // ---------------------------------------------------------------------------
 // Constructor / Destructor
@@ -129,7 +148,7 @@ int32_t SporeManager::add_spore(const Vector3 &p_pos, int p_profile, int p_chamb
 	_positions.set(id, p_pos);
 	_spawn_times.set(id, -1.0f); // Will be set by the first update() call.
 	_spawn_depths.set(id, p_spawn_depth);
-	_radii.set(id, 0.0001f);     // Reset stale radius from recycled ID.
+	_radii.set(id, 0.0001f); // Reset stale radius from recycled ID.
 	_force_limits.set(id, 0.0f); // Reset stale force-limit from recycled ID.
 	_shrink_times.set(id, -1.0f); // Reset stale shrink state from recycled ID.
 	_shrink_start_radii.set(id, 0.0f);
@@ -157,7 +176,7 @@ int32_t SporeManager::add_spore_with_time(const Vector3 &p_pos, int p_profile, i
 	_positions.set(id, p_pos);
 	_spawn_times.set(id, (float)p_spawn_time);
 	_spawn_depths.set(id, p_spawn_depth);
-	_radii.set(id, 0.0001f);     // Reset stale radius from recycled ID; update() will grow it.
+	_radii.set(id, 0.0001f); // Reset stale radius from recycled ID; update() will grow it.
 	_force_limits.set(id, 0.0f); // Reset stale force-limit from recycled ID.
 	_shrink_times.set(id, -1.0f); // Reset stale shrink state from recycled ID.
 	_shrink_start_radii.set(id, 0.0f);
@@ -244,7 +263,7 @@ void SporeManager::_detect_overlaps(double p_total_time) {
 			continue;
 		}
 
-		// Find overlapping pairs: two mature spores whose centres are
+		// Find overlapping pairs: two mature spores whose centers are
 		// closer than _overlap_radius are considered redundant.
 		struct Pair {
 			int32_t a;
@@ -271,7 +290,7 @@ void SporeManager::_detect_overlaps(double p_total_time) {
 		// Always pick the smaller spore from each pair as the victim.
 		int to_remove = MAX(1, int(pairs.size() * _overlap_shrink_fraction));
 		HashSet<int32_t> marked;
-		for (int i = 0; i < pairs.size() && marked.size() < to_remove; i++) {
+		for (int i = 0; i < pairs.size() && int(marked.size()) < to_remove; i++) {
 			int32_t victim = (_radii[pairs[i].a] < _radii[pairs[i].b]) ? pairs[i].a : pairs[i].b;
 			if (!marked.has(victim)) {
 				marked.insert(victim);
@@ -582,7 +601,6 @@ Vector<int32_t> SporeManager::query_nearby(const Vector3 &p_pos) const {
 
 Vector<int32_t> SporeManager::query_sphere(const Vector3 &p_center, float p_radius) const {
 	Vector<int32_t> result;
-	float r2 = p_radius * p_radius;
 	for (int32_t id : _alive_ids) {
 		float total_r = p_radius + _radii[id];
 		if (_positions[id].distance_squared_to(p_center) < total_r * total_r) {
@@ -595,7 +613,6 @@ Vector<int32_t> SporeManager::query_sphere(const Vector3 &p_center, float p_radi
 Vector<int32_t> SporeManager::query_spores_in_range(const Vector3 &p_pos, float p_radius) const {
 	// Distance-filtered query: surface of query sphere intersects spore surface.
 	Vector<int32_t> result;
-	float r2 = p_radius * p_radius;
 	for (int32_t id : _alive_ids) {
 		float total_r = p_radius + _radii[id];
 		if (_positions[id].distance_squared_to(p_pos) < total_r * total_r) {
@@ -607,7 +624,6 @@ Vector<int32_t> SporeManager::query_spores_in_range(const Vector3 &p_pos, float 
 
 bool SporeManager::is_any_spore_in_range(const Vector3 &p_center, float p_radius) const {
 	// Early-out variant for damage/destructible checks.
-	float r2 = p_radius * p_radius;
 	for (int32_t id : _alive_ids) {
 		float total_r = p_radius + _radii[id];
 		if (_positions[id].distance_squared_to(p_center) < total_r * total_r) {
@@ -621,7 +637,6 @@ bool SporeManager::is_any_dangerous_spore_in_range(const Vector3 &p_center, floa
 	// Like is_any_spore_in_range, but skips spores suppressed by a ward
 	// (force_limits[id] > 0).  Used for player damage checks so that
 	// ward-suppressed spores don't kill players.
-	float r2 = p_radius * p_radius;
 	for (int32_t id : _alive_ids) {
 		if (_force_limits[id] > 0.0f) {
 			continue;
@@ -642,10 +657,9 @@ void SporeManager::_rebuild_ward_grid() {
 	_ward_grid.clear();
 	for (int32_t i = 0; i < _wards.size(); i++) {
 		Vector3i key(
-			int(Math::floor(_wards[i].pos.x / WARD_CELL_SIZE)),
-			int(Math::floor(_wards[i].pos.y / WARD_CELL_SIZE)),
-			int(Math::floor(_wards[i].pos.z / WARD_CELL_SIZE))
-		);
+				int(Math::floor(_wards[i].pos.x / WARD_CELL_SIZE)),
+				int(Math::floor(_wards[i].pos.y / WARD_CELL_SIZE)),
+				int(Math::floor(_wards[i].pos.z / WARD_CELL_SIZE)));
 		_ward_grid[key].push_back(i);
 	}
 }
@@ -723,10 +737,9 @@ Vector<Vector3i> SporeManager::_query_cells_in_ward_sphere(const Vector3 &p_cent
 	float inv_res = 1.0f / _spore_res;
 	int r_cells = (int)Math::ceil(p_radius * inv_res);
 	Vector3i center_cell(
-		(int)Math::round(p_center.x * inv_res),
-		(int)Math::round(p_center.y * inv_res),
-		(int)Math::round(p_center.z * inv_res)
-	);
+			(int)Math::round(p_center.x * inv_res),
+			(int)Math::round(p_center.y * inv_res),
+			(int)Math::round(p_center.z * inv_res));
 	for (int dx = -r_cells; dx <= r_cells; dx++) {
 		for (int dy = -r_cells; dy <= r_cells; dy++) {
 			for (int dz = -r_cells; dz <= r_cells; dz++) {
@@ -750,10 +763,9 @@ bool SporeManager::_is_position_warded(const Vector3 &p_pos) const {
 		return false;
 	}
 	Vector3i center_key(
-		int(Math::floor(p_pos.x / WARD_CELL_SIZE)),
-		int(Math::floor(p_pos.y / WARD_CELL_SIZE)),
-		int(Math::floor(p_pos.z / WARD_CELL_SIZE))
-	);
+			int(Math::floor(p_pos.x / WARD_CELL_SIZE)),
+			int(Math::floor(p_pos.y / WARD_CELL_SIZE)),
+			int(Math::floor(p_pos.z / WARD_CELL_SIZE)));
 	for (int dx = -1; dx <= 1; dx++) {
 		for (int dy = -1; dy <= 1; dy++) {
 			for (int dz = -1; dz <= 1; dz++) {
@@ -782,10 +794,9 @@ bool SporeManager::is_spore_warded(int32_t p_id) const {
 	float spore_radius = _radii[p_id];
 
 	Vector3i center_key(
-		int(Math::floor(spore_pos.x / WARD_CELL_SIZE)),
-		int(Math::floor(spore_pos.y / WARD_CELL_SIZE)),
-		int(Math::floor(spore_pos.z / WARD_CELL_SIZE))
-	);
+			int(Math::floor(spore_pos.x / WARD_CELL_SIZE)),
+			int(Math::floor(spore_pos.y / WARD_CELL_SIZE)),
+			int(Math::floor(spore_pos.z / WARD_CELL_SIZE)));
 
 	// Search the 27 neighboring ward cells.
 	for (int dx = -1; dx <= 1; dx++) {
@@ -1265,8 +1276,8 @@ void SporeManager::_add_cell_internal(const Vector3i &p_grid_key, const Vector3 
 	_cells.insert(p_grid_key, c);
 	_cells_added = true;
 
-	// New cell may give existing visited neighbours a new unvisited
-	// neighbour.  Add those neighbours to the frontier set so the
+	// New cell may give existing visited neighbors a new unvisited
+	// neighbor.  Add those neighbors to the frontier set so the
 	// next BFS extension can seed from them directly.
 	const bool record_for_pending = _bfs_phase == BfsPhase::SEED || _bfs_phase == BfsPhase::EXPAND;
 	for (const Vector3i &n : _bfs_neighbors) {
@@ -1402,7 +1413,7 @@ void SporeManager::_bfs_begin(float p_target_depth) {
 	// may span calls, so take its keys as they are now.  The lowest depth
 	// among them bounds what the frontier seeds can assign while they
 	// wait; the start and entry cells are left out of that bound, since
-	// their neighbours have long had depth 1 and a bound of 1 would make
+	// their neighbors have long had depth 1 and a bound of 1 would make
 	// every run finish at once.
 	_bfs_seed_keys.reserve(_frontier_set.size());
 	const int target = (int)p_target_depth;
@@ -1425,7 +1436,7 @@ bool SporeManager::_bfs_step(int p_budget) {
 	if (_bfs_phase == BfsPhase::SEED) {
 		// Seed from the incrementally maintained frontier set.
 		// This replaces the old O(cells × 124) full scan — we only check
-		// cells that are KNOWN to have unvisited neighbours.
+		// cells that are KNOWN to have unvisited neighbors.
 		while (_bfs_seed_pos < _bfs_seed_keys.size()) {
 			if (p_budget > 0 && used >= p_budget) {
 				return false;
@@ -1439,7 +1450,7 @@ bool SporeManager::_bfs_step(int p_budget) {
 				continue;
 			}
 			used++;
-			// Verify it still has at least one unvisited neighbour
+			// Verify it still has at least one unvisited neighbor
 			// (ward changes may have invalidated it).
 			for (const Vector3i &n : _bfs_neighbors) {
 				const Cell *nc = _cells.getptr(key + n);
@@ -1511,7 +1522,7 @@ bool SporeManager::_bfs_step(int p_budget) {
 	if (_bfs_phase == BfsPhase::FRONTIER) {
 		// Rebuild _frontier_set from the cells this run visited (the queue,
 		// in visit order), NOT the whole cell graph.  Any visited cell
-		// that still has an unvisited neighbour is a frontier candidate.
+		// that still has an unvisited neighbor is a frontier candidate.
 		while (_bfs_frontier_pos < _bfs_queue.size()) {
 			if (p_budget > 0 && used >= p_budget) {
 				return false;
@@ -1573,7 +1584,6 @@ void SporeManager::_run_clean_bfs_from() {
 	// Reset all non-dead, non-spore-frontier cell depths to -1.
 	// This discards stale BFS depths from before a ward was placed/removed
 	// and ensures the re-flood finds the current shortest paths.
-	int reset_count = 0;
 	for (auto &E : _cells) {
 		if (E.value.dead) {
 			continue;
@@ -1583,7 +1593,6 @@ void SporeManager::_run_clean_bfs_from() {
 		}
 		if (E.value.depth >= 0) {
 			E.value.depth = -1;
-			reset_count++;
 		}
 	}
 
@@ -1610,7 +1619,6 @@ void SporeManager::_run_clean_bfs_from() {
 	_bfs_computed_depth = _sweep;
 	float target = _sweep + BFS_LOOKAHEAD * 3.0f;
 	_run_bfs_incremental(target);
-
 }
 
 void SporeManager::_build_sweep_list() {
@@ -1635,7 +1643,7 @@ void SporeManager::_build_sweep_list() {
 	}
 
 	std::sort(entries.begin(), entries.end(),
-		[](const auto &a, const auto &b) { return a.first < b.first; });
+			[](const auto &a, const auto &b) { return a.first < b.first; });
 
 	for (const auto &e : entries) {
 		_sorted_cells.push_back(e.second);
@@ -1926,9 +1934,6 @@ void SporeManager::on_ward_activated(const Vector3 &p_center, float p_radius) {
 
 	Vector<Vector3i> cells_to_block;
 	int min_blocked_old_depth = INT_MAX;
-	int spore_frontier_blocked = 0;
-	int ahead_with_depth = 0;
-	int ahead_no_depth = 0;
 
 	for (const Vector3i &key : affected) {
 		Cell *c = _cells.getptr(key);
@@ -1946,13 +1951,6 @@ void SporeManager::on_ward_activated(const Vector3 &p_center, float p_radius) {
 
 		cells_to_block.push_back(key);
 
-		if (zone == CellZone::SPORE_FRONTIER) {
-			spore_frontier_blocked++;
-		} else if (c->depth >= 0) {
-			ahead_with_depth++;
-		} else {
-			ahead_no_depth++;
-		}
 		if (c->depth >= 0 && c->depth < min_blocked_old_depth) {
 			min_blocked_old_depth = c->depth;
 		}
@@ -1964,7 +1962,6 @@ void SporeManager::on_ward_activated(const Vector3 &p_center, float p_radius) {
 
 	// ---- Apply blocking ----
 	_init_bfs_neighbors();
-	int frontier_promoted_to_dead = 0;
 	for (const Vector3i &key : cells_to_block) {
 		Cell *c = _cells.getptr(key);
 		if (!c) {
@@ -1975,8 +1972,8 @@ void SporeManager::on_ward_activated(const Vector3 &p_center, float p_radius) {
 		_spore_frontier.erase(key);
 		_frontier_set.erase(key);
 
-		// Re-classify spore frontier neighbours: the blocked cell may
-		// have been their only unspawned, unblocked neighbour.  If so,
+		// Re-classify spore frontier neighbors: the blocked cell may
+		// have been their only unspawned, unblocked neighbor.  If so,
 		// they transition from SPORE_FRONTIER → DEAD.  Keeping them in
 		// _spore_frontier makes the rebuild loop below progressively
 		// slower with each ward activation.
@@ -1992,7 +1989,6 @@ void SporeManager::on_ward_activated(const Vector3 &p_center, float p_radius) {
 				if (nc) {
 					nc->dead = true;
 				}
-				frontier_promoted_to_dead++;
 			}
 		}
 	}
@@ -2012,7 +2008,6 @@ void SporeManager::on_ward_activated(const Vector3 &p_center, float p_radius) {
 	// from spore frontier anchors.
 
 	// ---- Behind-reset ----
-	int behind_reset_count = 0;
 	for (auto &E : _cells) {
 		if (E.value.dead || E.value.blocked_by_ward) {
 			continue;
@@ -2023,7 +2018,6 @@ void SporeManager::on_ward_activated(const Vector3 &p_center, float p_radius) {
 		}
 		if (E.value.depth >= min_blocked_old_depth) {
 			E.value.depth = -1;
-			behind_reset_count++;
 		}
 	}
 	// Rebuild _frontier_set from every cell that keeps a depth and borders
@@ -2240,7 +2234,7 @@ void SporeManager::notify_cells_added() {
 
 void SporeManager::ensure_depths_computed() {
 	// Trigger a lazy BFS extension on the next advance_sweeps() call.
-	// This replaces the old behaviour of running a full-graph BFS to
+	// This replaces the old behavior of running a full-graph BFS to
 	// 10000/global-max — the lazy extension in advance_sweeps already
 	// keeps the BFS window ahead of the sweep cursor, so a deep
 	// recomputation is never needed.

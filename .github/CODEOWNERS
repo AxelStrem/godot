@@ -200,6 +200,7 @@
 /modules/noise/doc_classes/                   @godotengine/core @godotengine/documentation
 /modules/noise/editor/                        @godotengine/core @godotengine/editor
 /modules/noise/tests/                         @godotengine/core @godotengine/tests
+/modules/spore/                               @godotengine/core
 /modules/objectdb_profiler/                   @godotengine/debugger
 /modules/objectdb_profiler/editor/            @godotengine/debugger @godotengine/editor
 /modules/regex/                               @godotengine/core
