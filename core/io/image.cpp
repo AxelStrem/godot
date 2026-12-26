@@ -2132,11 +2132,11 @@ void Image::_generate_mipmap_from_format(Image::Format p_format, const uint8_t *
 		case Image::FORMAT_R16I:
 			_generate_po2_mipmap<uint16_t, 1, false, Image::average_4_uint16, Image::renormalize_uint16>(src_u16, dst_u16, p_width, p_height);
 			break;
-		case Image::FORMAT_RG16:
-		case Image::FORMAT_RG16I:
 		case Image::FORMAT_LF:
 			_generate_po2_mipmap<float, 1, false, Image::average_4_float, Image::renormalize_float>(src_float, dst_float, p_width, p_height);
 			break;
+		case Image::FORMAT_RG16:
+		case Image::FORMAT_RG16I:
 			_generate_po2_mipmap<uint16_t, 2, false, Image::average_4_uint16, Image::renormalize_uint16>(src_u16, dst_u16, p_width, p_height);
 			break;
 		case Image::FORMAT_RGB16:
