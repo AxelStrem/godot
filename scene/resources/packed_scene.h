@@ -178,6 +178,7 @@ private:
 	void _copy_runtime_plan_base_data(const Ref<SceneInstantiationPlan> &p_runtime_plan, int p_plan_id, const Ref<SceneState> &p_source_state, int p_source_node_idx) const;
 	void _apply_runtime_plan_overrides(const Ref<SceneInstantiationPlan> &p_runtime_plan, int p_plan_id, const Ref<SceneState> &p_override_state, int p_override_node_idx) const;
 	void _resolve_runtime_plan_deferred_node_paths(const Vector<DeferredNodePathProperties> &p_deferred_node_paths) const;
+	void _set_runtime_plan_editable_instances(const Ref<SceneInstantiationPlan> &p_runtime_plan, int p_scene_plan_id, const Ref<SceneState> &p_state) const;
 	Node *_get_runtime_plan_owner_scene_root(const Ref<SceneInstantiationPlan> &p_runtime_plan, int p_plan_id, const HashMap<int, ObjectID> *p_materialized_plan_nodes) const;
 	Node *_get_runtime_plan_local_resource_base(const Ref<SceneInstantiationPlan> &p_runtime_plan, int p_plan_id, Node *p_node, Node *p_root, Node *p_source_root) const;
 	Variant _make_runtime_plan_local_resource(Variant &p_value, const Ref<SceneInstantiationPlan> &p_runtime_plan, int p_plan_id, HashMap<Node *, HashMap<Ref<Resource>, Ref<Resource>>> &p_resources_local_to_scenes, Node *p_node, const StringName p_property_name, Node *p_root, Node *p_source_root, GenEditState p_edit_state) const;
@@ -341,6 +342,10 @@ class SceneInstantiationPlan : public RefCounted {
 		SceneInstantiationPlanNodeOrigin origin = SCENE_INSTANTIATION_PLAN_NODE_ORIGIN_LOCAL;
 		int duplicated_from_plan_id = -1;
 		bool instance_root = false;
+		// What marks the root of an instance, for as long as no hook changes which nodes its scene has.
+		String instance_scene_path;
+		bool editable_instance = false;
+		bool instance_changed = false;
 		bool pruned = false;
 		bool flattened = false;
 	};
@@ -358,6 +363,7 @@ class SceneInstantiationPlan : public RefCounted {
 	int _find_node_by_source_path(const NodePath &p_source_path) const;
 	Ref<SceneInstantiationPlanNode> _make_node_ref(int p_plan_id) const;
 	void _detach_from_parent(int p_plan_id);
+	void _set_owner_scenes_changed(int p_plan_id);
 	int _duplicate_node_subtree(int p_plan_id, int p_parent_plan_id, HashMap<int, int> &r_copied_plan_ids);
 	void _set_node_property(int p_plan_id, const StringName &p_name, const Variant &p_value, bool p_deferred_node_path = false);
 	void _clear_node_property_override(int p_plan_id, const StringName &p_name);

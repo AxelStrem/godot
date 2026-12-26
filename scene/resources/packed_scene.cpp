@@ -356,6 +356,22 @@ void SceneInstantiationPlan::_detach_from_parent(int p_plan_id) {
 	node->parent_plan_id = -1;
 }
 
+void SceneInstantiationPlan::_set_owner_scenes_changed(int p_plan_id) {
+	// The scene that owns the node is no longer what its file says, and so neither are those it is instanced in.
+	int plan_id = p_plan_id;
+	while (true) {
+		const PlanNodeData *node = _get_node_data(plan_id);
+		ERR_FAIL_NULL(node);
+		if (node->owner_scene_plan_id < 0 || node->owner_scene_plan_id == plan_id) {
+			return;
+		}
+		plan_id = node->owner_scene_plan_id;
+		PlanNodeData *scene_root = _get_node_data_w(plan_id);
+		ERR_FAIL_NULL(scene_root);
+		scene_root->instance_changed = true;
+	}
+}
+
 int SceneInstantiationPlan::_duplicate_node_subtree(int p_plan_id, int p_parent_plan_id, HashMap<int, int> &r_copied_plan_ids) {
 	const PlanNodeData *source = _get_node_data(p_plan_id);
 	ERR_FAIL_NULL_V(source, -1);
@@ -411,7 +427,11 @@ void SceneInstantiationPlan::_clear_node_property_override(int p_plan_id, const 
 void SceneInstantiationPlan::_rename_node(int p_plan_id, const StringName &p_name) {
 	PlanNodeData *node = _get_node_data_w(p_plan_id);
 	ERR_FAIL_NULL(node);
+	if (node->name == p_name) {
+		return;
+	}
 	node->name = p_name;
+	_set_owner_scenes_changed(p_plan_id);
 }
 
 void SceneInstantiationPlan::_prune_node(int p_plan_id) {
@@ -423,6 +443,7 @@ void SceneInstantiationPlan::_prune_node(int p_plan_id) {
 	_detach_from_parent(p_plan_id);
 	_unindex_source_path(p_plan_id, node->source_path);
 	node->pruned = true;
+	_set_owner_scenes_changed(p_plan_id);
 }
 
 Array SceneInstantiationPlan::_duplicate_node(int p_plan_id, int p_additional_count) {
@@ -446,6 +467,8 @@ Array SceneInstantiationPlan::_duplicate_node(int p_plan_id, int p_additional_co
 			break;
 		}
 	}
+
+	_set_owner_scenes_changed(p_plan_id);
 
 	for (int i = 0; i < p_additional_count; i++) {
 		HashMap<int, int> copied_plan_ids;
@@ -492,6 +515,7 @@ void SceneInstantiationPlan::_flatten_node(int p_plan_id) {
 	_unindex_source_path(p_plan_id, node->source_path);
 	node->flattened = true;
 	node->pruned = true;
+	_set_owner_scenes_changed(p_plan_id);
 }
 
 int SceneInstantiationPlan::add_node(const Ref<SceneState> &p_source_state, int p_source_node_idx, int p_parent_plan_id, const NodePath &p_source_path, const String &p_source_scene_path, const StringName &p_name, const StringName &p_type, SceneInstantiationPlanNodeOrigin p_origin, bool p_instance_root) {
@@ -1772,6 +1796,25 @@ Node *SceneState::_instantiate_runtime_plan(GenEditState p_edit_state, LocalVect
 	}
 	_apply_runtime_plan_connections(runtime_plan, materialized_plan_nodes, p_edit_state);
 
+	// Only now has every hook run. An instance that one of them changed is left unmarked, as Node::duplicate() and
+	// pack() would make it from its file again, with the nodes that were removed.
+	for (const KeyValue<int, ObjectID> &E : materialized_plan_nodes) {
+		const SceneInstantiationPlan::PlanNodeData *plan_node = runtime_plan->_get_node_data(E.key);
+		if (!plan_node || plan_node->instance_changed || (plan_node->instance_scene_path.is_empty() && !plan_node->editable_instance)) {
+			continue;
+		}
+		Node *node = ObjectDB::get_instance<Node>(E.value);
+		if (!node) {
+			continue;
+		}
+		if (!plan_node->instance_scene_path.is_empty()) {
+			node->set_scene_file_path(plan_node->instance_scene_path);
+		}
+		if (plan_node->editable_instance) {
+			root->set_editable_instance(node, true);
+		}
+	}
+
 	return root;
 }
 
@@ -2265,6 +2308,21 @@ void SceneState::_resolve_runtime_plan_deferred_node_paths(const Vector<Deferred
 	}
 }
 
+void SceneState::_set_runtime_plan_editable_instances(const Ref<SceneInstantiationPlan> &p_runtime_plan, int p_scene_plan_id, const Ref<SceneState> &p_state) const {
+	const SceneInstantiationPlan::PlanNodeData *scene_plan_node = p_runtime_plan->_get_node_data(p_scene_plan_id);
+	ERR_FAIL_NULL(scene_plan_node);
+	const NodePath scene_source_path = scene_plan_node->source_path;
+
+	for (NodePath instance_path : p_state->editable_instances) {
+		// Plan paths start with a period, but these do not.
+		instance_path.prepend_period();
+		const int plan_id = _find_runtime_plan_node_by_source_path(p_runtime_plan, _compose_runtime_plan_path(scene_source_path, instance_path));
+		if (plan_id >= 0) {
+			p_runtime_plan->_get_node_data_w(plan_id)->editable_instance = true;
+		}
+	}
+}
+
 Node *SceneState::_get_runtime_plan_owner_scene_root(const Ref<SceneInstantiationPlan> &p_runtime_plan, int p_plan_id, const HashMap<int, ObjectID> *p_materialized_plan_nodes) const {
 	ERR_FAIL_NULL_V(p_materialized_plan_nodes, nullptr);
 	int plan_id = p_plan_id;
@@ -2482,6 +2540,10 @@ int SceneState::_append_runtime_plan_node(const Ref<SceneInstantiationPlan> &p_r
 			const int scene_plan_id = p_source_node_idx == 0 ? plan_id : p_scene_plan_id;
 			plan_node->owner_path = owner_path;
 			plan_node->owner_scene_plan_id = scene_plan_id;
+			if (!instance_scene->is_built_in()) {
+				// An inherited scene comes after its base here, so the path is its own in the end.
+				plan_node->instance_scene_path = instance_scene->get_path();
+			}
 			if (p_source_node_idx == 0) {
 				SceneState::PackState override_source;
 				override_source.state = p_source_state;
@@ -2491,6 +2553,9 @@ int SceneState::_append_runtime_plan_node(const Ref<SceneInstantiationPlan> &p_r
 			_apply_runtime_plan_overrides(p_runtime_plan, plan_id, p_source_state, p_source_node_idx);
 
 			_merge_runtime_plan_instance_overrides(p_runtime_plan, plan_id, scene_plan_id, p_source_state, p_source_node_idx, r_source_state_caches);
+			if (p_source_node_idx == 0) {
+				_set_runtime_plan_editable_instances(p_runtime_plan, plan_id, p_source_state);
+			}
 
 			return plan_id;
 		}
@@ -2526,6 +2591,9 @@ int SceneState::_append_runtime_plan_node(const Ref<SceneInstantiationPlan> &p_r
 		}
 		const NodePath child_path = _compose_runtime_plan_path(source_path, relative_child_path);
 		_append_runtime_plan_node(p_runtime_plan, p_source_state, child_node_idx, plan_id, scene_plan_id, p_origin, r_source_state_caches, child_path);
+	}
+	if (p_source_node_idx == 0) {
+		_set_runtime_plan_editable_instances(p_runtime_plan, plan_id, p_source_state);
 	}
 
 	return plan_id;
