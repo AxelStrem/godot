@@ -693,7 +693,7 @@ void SceneInstantiationPlanNode::flatten_into_parent() {
 
 Node *SceneState::create_duplicate_node(Node *original_node, const NodeData &n, const StringName *snames, const Variant *props, GenEditState p_edit_state) const {
 	Node *duplicate_node = nullptr;
-	
+
 	// Create duplicate based on the original node's type and properties
 	if (n.instance >= 0) {
 		// For instantiated scenes, create a new instance
@@ -727,7 +727,7 @@ Node *SceneState::create_duplicate_node(Node *original_node, const NodeData &n, 
 			memdelete(obj);
 		}
 	}
-	
+
 	if (duplicate_node) {
 		// Copy properties from original node
 		int nprop_count = n.properties.size();
@@ -742,7 +742,7 @@ Node *SceneState::create_duplicate_node(Node *original_node, const NodeData &n, 
 				}
 			}
 		}
-		
+
 		// Add to groups
 		for (int j = 0; j < n.groups.size(); j++) {
 			if (n.groups[j] >= 0 && n.groups[j] < sname_count) {
@@ -750,7 +750,7 @@ Node *SceneState::create_duplicate_node(Node *original_node, const NodeData &n, 
 			}
 		}
 	}
-	
+
 	return duplicate_node;
 }
 
@@ -758,7 +758,7 @@ String SceneState::build_node_path(int node_idx, const Vector<NodeData> &nodes_,
 	if (node_idx == 0) {
 		return "."; // Root node
 	}
-	
+
 	// For NodePath-based parents, we can directly construct the path
 	int parent_raw = nodes_[node_idx].parent;
 	if (parent_raw != -1 && (parent_raw & FLAG_ID_IS_PATH)) {
@@ -770,14 +770,14 @@ String SceneState::build_node_path(int node_idx, const Vector<NodeData> &nodes_,
 			return parent_path_str + "/" + String(snames[nodes_[node_idx].name]);
 		}
 	}
-	
+
 	// Fallback for index-based parents (build path recursively)
 	Vector<String> path_parts;
 	int current_idx = node_idx;
-	
+
 	while (current_idx != -1 && current_idx != 0) {
 		path_parts.push_back(String(snames[nodes_[current_idx].name]));
-		
+
 		int parent_raw_local = nodes_[current_idx].parent;
 		if (parent_raw_local == -1) {
 			break;
@@ -787,16 +787,18 @@ String SceneState::build_node_path(int node_idx, const Vector<NodeData> &nodes_,
 			break;
 		} else {
 			current_idx = parent_raw_local & FLAG_MASK;
-			if (current_idx >= nodes_.size()) break;
+			if (current_idx >= nodes_.size()) {
+				break;
+			}
 		}
 	}
-	
+
 	// Build the path string
 	String result = ".";
 	for (int i = path_parts.size() - 1; i >= 0; i--) {
 		result += "/" + path_parts[i];
 	}
-	
+
 	return result;
 }
 
@@ -852,7 +854,9 @@ Node *SceneState::_instantiate_legacy(GenEditState p_edit_state, LocalVector<Def
 	Vector<bool> skip_node_init;
 	Vector<bool> &skip_node = skip_node_init;
 	skip_node.resize(nc);
-	for (int k = 0; k < nc; ++k) skip_node.write[k] = false;
+	for (int k = 0; k < nc; ++k) {
+		skip_node.write[k] = false;
+	}
 
 	// Map to store property overrides for nodes: node_index -> Array of property override dictionaries (for duplicates)
 	HashMap<int, Array> property_overrides_per_node;
@@ -870,7 +874,6 @@ Node *SceneState::_instantiate_legacy(GenEditState p_edit_state, LocalVector<Def
 		String old_parent_path;
 
 		if (i > 0) {
-
 			if (skip_node.size() > i && skip_node[i]) {
 				ret_nodes[i] = nullptr;
 				continue;
@@ -1173,7 +1176,7 @@ Node *SceneState::_instantiate_legacy(GenEditState p_edit_state, LocalVector<Def
 						}
 					}
 				}
-				
+
 				// Apply property overrides from _filter_scene_children if available
 				if (!Engine::get_singleton()->is_editor_hint() && property_overrides_per_node.has(i)) {
 					Array override_list = property_overrides_per_node[i];
@@ -1330,11 +1333,11 @@ Node *SceneState::_instantiate_legacy(GenEditState p_edit_state, LocalVector<Def
 				} else {
 					filtered_infos = child_infos;
 				}
-				
+
 				// Create mapping from original node IDs to filtered entries (supporting duplicates)
 				HashMap<int, Vector<Dictionary>> id_to_filtered_entries;
 				Vector<int> allowed_node_ids;
-				
+
 				for (int j = 0; j < filtered_infos.size(); ++j) {
 					Dictionary info = filtered_infos[j];
 					if (info.has("id")) {
@@ -1350,7 +1353,7 @@ Node *SceneState::_instantiate_legacy(GenEditState p_edit_state, LocalVector<Def
 				Vector<String> excluded_paths;
 				for (int idx = 0; idx < child_node_indices.size(); ++idx) {
 					int child_idx = child_node_indices[idx];
-					
+
 					bool allowed = false;
 					for (int a = 0; a < allowed_node_ids.size(); ++a) {
 						if (allowed_node_ids[a] == child_idx) {
@@ -1358,14 +1361,16 @@ Node *SceneState::_instantiate_legacy(GenEditState p_edit_state, LocalVector<Def
 							break;
 						}
 					}
-					
+
 					if (!allowed) {
 						excluded_paths.push_back(build_node_path(child_idx, nodes, snames, node_paths));
 					}
 				}
 				// Mark all nodes whose path starts with any excluded NodePath
 				for (int idx = 0; idx < nc; ++idx) {
-					if (skip_node[idx]) continue;
+					if (skip_node[idx]) {
+						continue;
+					}
 					const String node_path = build_node_path(idx, nodes, snames, node_paths);
 					for (int ep = 0; ep < excluded_paths.size(); ++ep) {
 						const String &excluded_path = excluded_paths[ep];
@@ -1375,15 +1380,17 @@ Node *SceneState::_instantiate_legacy(GenEditState p_edit_state, LocalVector<Def
 						}
 					}
 				}
-				
+
 				// Additional pass: mark all descendants of skipped nodes
 				// This handles cases where nodes are skipped but their children weren't caught by the path-based exclusion
 				bool changed = true;
 				while (changed) {
 					changed = false;
 					for (int idx = 0; idx < nc; ++idx) {
-						if (skip_node[idx]) continue; // Already skipped
-						
+						if (skip_node[idx]) {
+							continue; // Already skipped
+						}
+
 						// Check if this node's parent is skipped
 						int parent_raw = nodes[idx].parent;
 						if (parent_raw != -1) {
@@ -1401,19 +1408,19 @@ Node *SceneState::_instantiate_legacy(GenEditState p_edit_state, LocalVector<Def
 						}
 					}
 				}
-				
+
 				// Store property overrides and duplication info for later application
 				for (int j = 0; j < filtered_infos.size(); ++j) {
 					Dictionary info = filtered_infos[j];
 					if (info.has("id")) {
 						int node_id = info["id"];
-						
+
 						// Initialize arrays if not present
 						if (!property_overrides_per_node.has(node_id)) {
 							property_overrides_per_node[node_id] = Array();
 							node_duplication_count[node_id] = 0;
 						}
-						
+
 						// Add property overrides for this instance
 						Dictionary override_props;
 						if (info.has("properties")) {
@@ -1423,30 +1430,34 @@ Node *SceneState::_instantiate_legacy(GenEditState p_edit_state, LocalVector<Def
 						node_duplication_count[node_id]++;
 					}
 				}
-				
+
 				// Mark all descendants of duplicated nodes for duplication
 				for (const KeyValue<int, int> &kv : node_duplication_count) {
 					int duplicate_parent_id = kv.key;
 					if (kv.value > 1) { // Only process nodes that are actually duplicated
 						// Find all descendants of this duplicated node
 						for (int desc_idx = 0; desc_idx < nc; ++desc_idx) {
-							if (desc_idx == duplicate_parent_id) continue;
-							
+							if (desc_idx == duplicate_parent_id) {
+								continue;
+							}
+
 							// Check if desc_idx is a descendant of duplicate_parent_id
 							bool is_descendant = false;
 							int current_parent_raw = nodes[desc_idx].parent;
-							
+
 							// Skip nodes with no parent (like root node)
-							if (current_parent_raw == -1) continue;
-							
+							if (current_parent_raw == -1) {
+								continue;
+							}
+
 							// For NodePath-based hierarchies, we need a different approach
 							if (current_parent_raw & FLAG_ID_IS_PATH) {
 								NodePath parent_path = node_paths[current_parent_raw & FLAG_MASK];
 								String parent_path_str = String(parent_path);
-								
+
 								// Build the expected path for the duplicate parent node
 								String duplicate_parent_path = build_node_path(duplicate_parent_id, nodes, snames, node_paths);
-								
+
 								// Check if the parent path is exactly the duplicate parent path
 								// This means this node is a direct child of the duplicated parent
 								if (parent_path_str == duplicate_parent_path) {
@@ -1463,14 +1474,16 @@ Node *SceneState::_instantiate_legacy(GenEditState p_edit_state, LocalVector<Def
 								// Handle direct index parents (original logic)
 								while (current_parent_raw != -1) {
 									int parent_node_idx = current_parent_raw & FLAG_MASK;
-									if (parent_node_idx >= nc) break; // Safety check
-									
+									if (parent_node_idx >= nc) {
+										break; // Safety check
+									}
+
 									if (parent_node_idx == duplicate_parent_id) {
 										descendant_of_duplicate[desc_idx] = duplicate_parent_id;
 										is_descendant = true;
 										break;
 									}
-									
+
 									current_parent_raw = nodes[parent_node_idx].parent;
 								}
 							}
@@ -1490,7 +1503,7 @@ Node *SceneState::_instantiate_legacy(GenEditState p_edit_state, LocalVector<Def
 			int duplicate_parent_idx = descendant_of_duplicate[i];
 			if (additional_duplicate_nodes.has(duplicate_parent_idx)) {
 				Array parent_duplicates = additional_duplicate_nodes[duplicate_parent_idx];
-				
+
 				// Create additional instances of this child node for each duplicate parent
 				for (int dup_idx = 0; dup_idx < parent_duplicates.size(); dup_idx++) {
 					Node *duplicate_parent_node = Object::cast_to<Node>(parent_duplicates[dup_idx]);
@@ -1505,7 +1518,7 @@ Node *SceneState::_instantiate_legacy(GenEditState p_edit_state, LocalVector<Def
 									duplicate_child->set(kv.key, kv.value, &valid);
 								}
 							}
-							
+
 							// Set name from user-provided name or use suffix
 							String child_name;
 							if (property_overrides_per_node.has(i) && (dup_idx + 1) < property_overrides_per_node[i].size()) {
@@ -1519,10 +1532,10 @@ Node *SceneState::_instantiate_legacy(GenEditState p_edit_state, LocalVector<Def
 								child_name = base_name + "_" + String::num(dup_idx + 1);
 							}
 							duplicate_child->set_name(child_name);
-							
+
 							// Add to the duplicate parent
 							duplicate_parent_node->add_child(duplicate_child, true);
-							
+
 							// Store this duplicate for potential children
 							if (!additional_duplicate_nodes.has(i)) {
 								additional_duplicate_nodes[i] = Array();
@@ -1543,7 +1556,7 @@ Node *SceneState::_instantiate_legacy(GenEditState p_edit_state, LocalVector<Def
 				// Create additional instances for duplication
 				for (int dup_idx = 1; dup_idx < node_duplication_count[i]; dup_idx++) {
 					Node *duplicate_node = create_duplicate_node(node, n, snames, props, p_edit_state);
-					
+
 					if (duplicate_node) {
 						// Apply duplicate-specific property overrides
 						if (property_overrides_per_node.has(i)) {
@@ -1556,7 +1569,7 @@ Node *SceneState::_instantiate_legacy(GenEditState p_edit_state, LocalVector<Def
 								}
 							}
 						}
-						
+
 						// Set name from user-provided name or use suffix
 						String node_name;
 						if (property_overrides_per_node.has(i)) {
@@ -1573,7 +1586,7 @@ Node *SceneState::_instantiate_legacy(GenEditState p_edit_state, LocalVector<Def
 							node_name = base_name + "_" + String::num(dup_idx);
 						}
 						duplicate_node->set_name(node_name);
-						
+
 						// Add to parent
 						if (parent) {
 							parent->add_child(duplicate_node, true);
@@ -1582,11 +1595,11 @@ Node *SceneState::_instantiate_legacy(GenEditState p_edit_state, LocalVector<Def
 								parent->move_child(duplicate_node, n.index + dup_idx);
 							}
 						}
-						
+
 						duplicates.push_back(duplicate_node);
 					}
 				}
-				
+
 				// Store the duplicate nodes for later use when creating their children
 				if (duplicates.size() > 0) {
 					additional_duplicate_nodes[i] = duplicates;
@@ -1774,7 +1787,6 @@ Ref<SceneInstantiationPlan> SceneState::_build_runtime_plan() const {
 
 	return runtime_plan;
 }
-
 
 const SceneState::RuntimePlanSourceStateCache *SceneState::_get_runtime_plan_source_state_cache(const Ref<SceneState> &p_source_state, HashMap<const SceneState *, RuntimePlanSourceStateCache> &r_source_state_caches) const {
 	const SceneState *source_state = p_source_state.ptr();
