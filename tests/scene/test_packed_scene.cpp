@@ -142,6 +142,33 @@ public:
 	}
 };
 
+class InstantiatedCounterNode : public Node {
+	GDCLASS(InstantiatedCounterNode, Node);
+
+	int instantiated_count = 0;
+
+protected:
+	void _notification(int p_what) {
+		if (p_what == NOTIFICATION_SCENE_INSTANTIATED) {
+			instantiated_count++;
+		}
+	}
+
+public:
+	static InstantiatedCounterNode *create_registered() {
+		static bool registered = false;
+		if (!registered) {
+			GDREGISTER_CLASS(InstantiatedCounterNode);
+			registered = true;
+		}
+		return memnew(InstantiatedCounterNode);
+	}
+
+	int get_instantiated_count() const {
+		return instantiated_count;
+	}
+};
+
 class NodeReferenceLeaf : public Node {
 	GDCLASS(NodeReferenceLeaf, Node);
 
@@ -2720,6 +2747,52 @@ TEST_CASE("[PackedScene] Runtime plan customization marks the instances it leave
 	memdelete(instance);
 	DirAccess::remove_file_or_error(child_path);
 	DirAccess::remove_file_or_error(changed_path);
+}
+
+TEST_CASE("[PackedScene] Runtime plan customization tells instances that they are instantiated") {
+	InstantiatedCounterNode *child_root = InstantiatedCounterNode::create_registered();
+	child_root->set_name("ChildRoot");
+	InstantiatedCounterNode *leaf = InstantiatedCounterNode::create_registered();
+	leaf->set_name("Leaf");
+	child_root->add_child(leaf);
+	leaf->set_owner(child_root);
+	Ref<PackedScene> child_scene;
+	child_scene.instantiate();
+	CHECK_EQ(child_scene->pack(child_root), OK);
+	const String child_path = TestUtils::get_temp_path("runtime_plan_notification_child.tscn");
+	CHECK_EQ(ResourceSaver::save(child_scene, child_path), OK);
+
+	Error err = OK;
+	Ref<PackedScene> child_loaded = ResourceLoader::load(child_path, "PackedScene", ResourceFormatLoader::CacheMode::CACHE_MODE_IGNORE, &err);
+	REQUIRE(err == OK);
+
+	// Its hook keeps every child.
+	FilteringNode *outer_root = FilteringNode::create_registered();
+	outer_root->set_name("OuterRoot");
+	const bool was_editor_hint = Engine::get_singleton()->is_editor_hint();
+	Engine::get_singleton()->set_editor_hint(true);
+	Node *child_instance = child_loaded->instantiate(PackedScene::GEN_EDIT_STATE_INSTANCE);
+	REQUIRE(child_instance != nullptr);
+	child_instance->set_name("Child");
+	outer_root->add_child(child_instance);
+	child_instance->set_owner(outer_root);
+	PackedScene outer_scene;
+	CHECK_EQ(outer_scene.pack(outer_root), OK);
+	Engine::get_singleton()->set_editor_hint(was_editor_hint);
+
+	Node *instance = outer_scene.instantiate();
+	REQUIRE(instance != nullptr);
+	InstantiatedCounterNode *child = Object::cast_to<InstantiatedCounterNode>(instance->get_node_or_null(NodePath("Child")));
+	REQUIRE(child != nullptr);
+	CHECK_EQ(child->get_instantiated_count(), 1);
+	InstantiatedCounterNode *child_leaf = Object::cast_to<InstantiatedCounterNode>(child->get_node_or_null(NodePath("Leaf")));
+	REQUIRE(child_leaf != nullptr);
+	CHECK_EQ(child_leaf->get_instantiated_count(), 0);
+
+	memdelete(child_root);
+	memdelete(outer_root);
+	memdelete(instance);
+	DirAccess::remove_file_or_error(child_path);
 }
 
 TEST_CASE("[PackedScene] Set Path") {

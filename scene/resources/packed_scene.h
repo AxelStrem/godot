@@ -335,6 +335,8 @@ class SceneInstantiationPlan : public RefCounted {
 		String instance_scene_path;
 		bool editable_instance = false;
 		bool instance_changed = false;
+		// When the scenes this node is the root of were complete, among all instances. An inherited scene follows its base.
+		Vector<int> instance_order;
 		bool pruned = false;
 		bool flattened = false;
 	};
@@ -344,6 +346,7 @@ class SceneInstantiationPlan : public RefCounted {
 	HashMap<int, HashMap<StringName, int64_t>> next_child_name_numbers;
 	HashMap<NodePath, HashSet<int>> source_path_index;
 	int root_plan_id = -1;
+	int instance_count = 0;
 
 	const PlanNodeData *_get_node_data(int p_plan_id) const;
 	PlanNodeData *_get_node_data_w(int p_plan_id);
