@@ -2385,9 +2385,11 @@ bool SceneState::_runtime_plan_uses_customization(const Ref<SceneInstantiationPl
 		}
 
 		if (plan_node.properties.has(CoreStringName(script))) {
-			Ref<Script> script = plan_node.properties[CoreStringName(script)];
-			if (script.is_valid() && (script->has_method(SNAME("_customize_scene_instantiation")) || script->has_method(SNAME("_filter_scene_children")))) {
-				return true;
+			// Script::has_method() only knows the script's own methods, so inherited hooks are looked for in its bases.
+			for (Ref<Script> script = plan_node.properties[CoreStringName(script)]; script.is_valid(); script = script->get_base_script()) {
+				if (script->has_method(SNAME("_customize_scene_instantiation")) || script->has_method(SNAME("_filter_scene_children"))) {
+					return true;
+				}
 			}
 		}
 	}
