@@ -288,15 +288,13 @@ Vector<Ref<Image>> Noise::_get_image(int p_width, int p_height, int p_depth, boo
 	const int pixel_count_per_slice = p_width * p_height;
 	const int pixel_size = Image::get_format_pixel_size(format);
 
+	// Not for FORMAT_L8, which the loops below truncate instead of rounding, so that 8-bit images keep the values they always had.
 	auto pack_normalized_value = [&](uint8_t *p_buffer, int p_index, real_t p_value) {
 		real_t normalized = CLAMP(p_value, 0.0, 1.0);
 		if (p_invert) {
 			normalized = 1.0 - normalized;
 		}
 		switch (format) {
-			case Image::FORMAT_L8: {
-				reinterpret_cast<uint8_t *>(p_buffer)[p_index] = uint8_t(CLAMP(Math::round(normalized * 255.0), 0.0, 255.0));
-			} break;
 			case Image::FORMAT_L16: {
 				reinterpret_cast<uint16_t *>(p_buffer)[p_index] = uint16_t(CLAMP(Math::round(normalized * 65535.0), 0.0, 65535.0));
 			} break;
@@ -306,9 +304,8 @@ Vector<Ref<Image>> Noise::_get_image(int p_width, int p_height, int p_depth, boo
 			case Image::FORMAT_LF: {
 				reinterpret_cast<float *>(p_buffer)[p_index] = (float)normalized;
 			} break;
-			default: {
-				reinterpret_cast<uint8_t *>(p_buffer)[p_index] = uint8_t(CLAMP(Math::round(normalized * 255.0), 0.0, 255.0));
-			} break;
+			default:
+				break;
 		}
 	};
 
@@ -348,7 +345,12 @@ Vector<Ref<Image>> Noise::_get_image(int p_width, int p_height, int p_depth, boo
 					if (max_val != min_val) {
 						normalized = (values[idx] - min_val) / (max_val - min_val);
 					}
-					pack_normalized_value(write_ptr, x + y * p_width, normalized);
+					if (format == Image::FORMAT_L8) {
+						uint8_t ivalue = static_cast<uint8_t>(CLAMP(normalized * 255.f, 0, 255));
+						write_ptr[x + y * p_width] = p_invert ? (255 - ivalue) : ivalue;
+					} else {
+						pack_normalized_value(write_ptr, x + y * p_width, normalized);
+					}
 					idx++;
 				}
 			}
@@ -367,8 +369,13 @@ Vector<Ref<Image>> Noise::_get_image(int p_width, int p_height, int p_depth, boo
 			for (int y = 0; y < p_height; y++) {
 				for (int x = 0; x < p_width; x++) {
 					float value = (p_in_3d_space ? get_noise_3d(x, y, d) : get_noise_2d(x, y));
-					real_t normalized = CLAMP(real_t(value) * 0.5 + 0.5, 0.0, 1.0);
-					pack_normalized_value(write_ptr, idx, normalized);
+					if (format == Image::FORMAT_L8) {
+						uint8_t ivalue = static_cast<uint8_t>(CLAMP(value * 127.5f + 127.5f, 0.0f, 255.0f));
+						write_ptr[idx] = p_invert ? (255 - ivalue) : ivalue;
+					} else {
+						real_t normalized = CLAMP(real_t(value) * 0.5 + 0.5, 0.0, 1.0);
+						pack_normalized_value(write_ptr, idx, normalized);
+					}
 					idx++;
 				}
 			}
