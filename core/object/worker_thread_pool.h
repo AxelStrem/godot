@@ -82,6 +82,7 @@ private:
 		bool completed : 1;
 		bool pending_notify_yield_over : 1;
 		bool is_pump_task : 1;
+		bool is_script_task : 1; // Added by a script, so it may poll for something the pool knows nothing about.
 		Group *group = nullptr;
 		SelfList<Task> task_elem;
 		uint32_t waiting_pool = 0;
@@ -95,6 +96,7 @@ private:
 				completed(false),
 				pending_notify_yield_over(false),
 				is_pump_task(false),
+				is_script_task(false),
 				task_elem(this) {}
 	};
 
@@ -119,6 +121,7 @@ private:
 		bool pre_exited_languages : 1;
 		bool exited_languages : 1;
 		bool has_pump_task : 1; // Threads can only have one pump task.
+		bool skips_script_tasks : 1; // While waiting. Applies to the current task only, not to one run on top of it.
 		Task *current_task = nullptr;
 		Task *awaited_task = nullptr; // Null if not awaiting the condition variable, or special value (YIELDING).
 		ConditionVariable cond_var;
@@ -129,7 +132,8 @@ private:
 				yield_is_over(false),
 				pre_exited_languages(false),
 				exited_languages(false),
-				has_pump_task(false) {}
+				has_pump_task(false),
+				skips_script_tasks(false) {}
 	};
 
 	TightLocalVector<ThreadData> threads;
@@ -200,7 +204,7 @@ private:
 	static thread_local UnlockableLocks unlockable_locks[MAX_UNLOCKABLE_LOCKS];
 #endif
 
-	TaskID _add_task(const Callable &p_callable, void (*p_func)(void *), void *p_userdata, BaseTemplateUserdata *p_template_userdata, bool p_high_priority, const String &p_description, bool p_pump_task = false);
+	TaskID _add_task(const Callable &p_callable, void (*p_func)(void *), void *p_userdata, BaseTemplateUserdata *p_template_userdata, bool p_high_priority, const String &p_description, bool p_pump_task = false, bool p_script_task = false);
 	GroupID _add_group_task(const Callable &p_callable, void (*p_func)(void *, uint32_t), void *p_userdata, BaseTemplateUserdata *p_template_userdata, int p_elements, int p_tasks, bool p_high_priority, const String &p_description);
 
 	template <typename C, typename M, typename U>
@@ -261,6 +265,9 @@ public:
 	// Callers that can be starved of a notifier need this; the rest can pass 0.
 	void yield(uint64_t p_max_wait_usec = 0);
 	void notify_yield_over(TaskID p_task_id);
+	// For a pool thread about to wait for something that a script's task run on top of the wait may be polling for,
+	// in which case neither could ever end. Such tasks are left to other threads until this is reset.
+	void set_caller_skips_script_tasks(bool p_skip);
 
 	template <typename C, typename M, typename U>
 	GroupID add_template_group_task(C *p_instance, M p_method, U p_userdata, int p_elements, int p_tasks = -1, bool p_high_priority = false, const String &p_description = String()) {

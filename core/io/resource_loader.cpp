@@ -40,7 +40,6 @@
 #include "core/object/class_db.h"
 #include "core/object/message_queue.h"
 #include "core/object/script_language.h"
-#include "core/os/condition_variable.h"
 #include "core/os/os.h"
 #include "core/os/safe_binary_mutex.h"
 #include "core/string/print_string.h"
@@ -265,7 +264,9 @@ void ResourceLoader::LoadToken::clear() {
 		// A task run on top by the pool while waiting is not part of the current load.
 		ThreadLoadTask *curr_load_task_backup = curr_load_task;
 		curr_load_task = nullptr;
+		WorkerThreadPool::get_singleton()->set_caller_skips_script_tasks(true); // They may poll for an outer load on this thread.
 		WorkerThreadPool::get_singleton()->wait_for_task_completion(task_to_await);
+		WorkerThreadPool::get_singleton()->set_caller_skips_script_tasks(false);
 		DEV_ASSERT(load_nesting == 0);
 		load_nesting = load_nesting_backup;
 		curr_load_task = curr_load_task_backup;
@@ -484,11 +485,18 @@ void ResourceLoader::_run_queued_load_task(void *p_userdata) {
 	}
 }
 
+// Tells apart all threads that can wait for a load: the index for those in the pool, and a negative number for others.
+int ResourceLoader::_get_waiter_key() {
+	int thread_index = WorkerThreadPool::get_singleton()->get_thread_index();
+	return thread_index != -1 ? thread_index : -1 - (int)Thread::get_caller_id();
+}
+
 // This implementation must allow re-entrancy for a task that started awaiting in a deeper stack frame.
 // The load task token must be manually re-referenced before this is called, which includes threaded runs.
 void ResourceLoader::_run_load_task(void *p_userdata) {
 	ThreadLoadTask &load_task = *(ThreadLoadTask *)p_userdata;
 	int thread_index = WorkerThreadPool::get_singleton()->get_thread_index();
+	const int waiter_key = _get_waiter_key();
 	ThreadLoadTask *thread_waiting_on_backup = nullptr;
 
 	bool wait = false;
@@ -504,19 +512,15 @@ void ResourceLoader::_run_load_task(void *p_userdata) {
 		if (load_task.started_load && (load_task.runner_id != Thread::get_caller_id() || load_task.status != THREAD_LOAD_IN_PROGRESS)) {
 			// If we were already waiting for task completion in a previous
 			// step make sure we don't clobber the old wait.
-			// Threads outside the pool share an index, so what is there may be the wait of another one. They never nest waits.
-			if (thread_index != -1 && thread_waiting_on.has(thread_index)) {
-				thread_waiting_on_backup = thread_waiting_on[thread_index];
+			if (thread_waiting_on.has(waiter_key)) {
+				thread_waiting_on_backup = thread_waiting_on[waiter_key];
 			}
 
-			// One of them waiting for another says nothing about what blocks the load, and would hide a wait that does.
-			if (thread_index != -1 || load_task.thread_index != -1) {
-				thread_waiting_on[thread_index] = &load_task;
-			}
+			thread_waiting_on[waiter_key] = &load_task;
 			wait = true;
 		} else {
 			load_task.started_load = true;
-			load_task.thread_index = thread_index;
+			load_task.runner_key = waiter_key;
 			load_task.runner_id = Thread::get_caller_id();
 		}
 	}
@@ -553,7 +557,7 @@ void ResourceLoader::_run_load_task(void *p_userdata) {
 
 			thread_load_mutex.lock();
 
-			int waiting_on_thread = load_task.thread_index;
+			int waiting_on_thread = load_task.runner_key;
 			int current_thread = waiting_on_thread;
 			bool progress_blocked = thread_waiting_on.has(waiting_on_thread);
 
@@ -572,11 +576,11 @@ void ResourceLoader::_run_load_task(void *p_userdata) {
 
 					// Record the cycle so we can determine whether we should be the one
 					// to break it or not.
-					int next_thread = waiting_on_task->thread_index;
+					int next_thread = waiting_on_task->runner_key;
 					chain.push_back(current_thread);
 
 					// We made it back to us, we're in a cycle.
-					if (next_thread == thread_index || chain.has(next_thread)) {
+					if (next_thread == waiter_key || chain.has(next_thread)) {
 						cycle_detected = true;
 						break;
 					}
@@ -599,10 +603,10 @@ void ResourceLoader::_run_load_task(void *p_userdata) {
 					// Only do something if we're the lowest thread ID waiting,
 					// if we didn't we'd run the risk of concurrently running
 					// the resource load again.
-					// Threads outside the pool (-1) never take over, so it can't be left to them.
+					// Threads outside the pool (negative) never take over, so it can't be left to them.
 					int lowest_waiting = thread_index;
 					for (const int &link : chain) {
-						if (link != -1 && link < lowest_waiting) {
+						if (link >= 0 && link < lowest_waiting) {
 							lowest_waiting = link;
 						}
 					}
@@ -610,12 +614,12 @@ void ResourceLoader::_run_load_task(void *p_userdata) {
 					if (lowest_waiting == thread_index) {
 						print_verbose(
 								vformat("CYCLE: Stealing on thread %d for resource '%s' originally on thread %d",
-										thread_index, load_task.local_path, waiting_on_task->thread_index));
+										thread_index, load_task.local_path, waiting_on_task->runner_key));
 						// Take over the task. The original thread was definitely
 						// not going to make progress.
-						load_task.thread_index = thread_index;
+						load_task.runner_key = waiter_key;
 						load_task.runner_id = Thread::get_caller_id();
-						thread_waiting_on.erase(thread_index);
+						thread_waiting_on.erase(waiter_key);
 						wait = false;
 					}
 				}
@@ -657,6 +661,7 @@ void ResourceLoader::_run_load_task(void *p_userdata) {
 				// We are blocked on some upstream task in our dependency chain. We
 				// don't know how long it will take or what is needed to unblock it.
 				// If we yield we give the WTP a free thread to solve the problem.
+				WorkerThreadPool::get_singleton()->set_caller_skips_script_tasks(true); // They may poll for a load that needs this one.
 				curr_load_task = nullptr; // A task run on top meanwhile is not part of this load.
 				int load_nesting_backup = load_nesting;
 				load_nesting = 0;
@@ -670,6 +675,7 @@ void ResourceLoader::_run_load_task(void *p_userdata) {
 				DEV_ASSERT(load_nesting == 0);
 				load_nesting = load_nesting_backup;
 				curr_load_task = &load_task;
+				WorkerThreadPool::get_singleton()->set_caller_skips_script_tasks(false);
 
 				thread_load_mutex.lock();
 				yielders.erase(WorkerThreadPool::get_singleton()->get_caller_task_id());
@@ -701,11 +707,11 @@ void ResourceLoader::_run_load_task(void *p_userdata) {
 			// The task may be freed once this returns, so others must not find it here anymore.
 			MutexLock thread_load_lock(thread_load_mutex);
 			if (thread_waiting_on_backup) {
-				thread_waiting_on[thread_index] = thread_waiting_on_backup;
+				thread_waiting_on[waiter_key] = thread_waiting_on_backup;
 			} else {
-				ThreadLoadTask **waiting_on_ptr = thread_waiting_on.getptr(thread_index);
+				ThreadLoadTask **waiting_on_ptr = thread_waiting_on.getptr(waiter_key);
 				if (waiting_on_ptr && *waiting_on_ptr == &load_task) {
-					thread_waiting_on.erase(thread_index);
+					thread_waiting_on.erase(waiter_key);
 				}
 			}
 		}
@@ -897,13 +903,8 @@ void ResourceLoader::_run_load_task(void *p_userdata) {
 		load_task.status = THREAD_LOAD_LOADED;
 	}
 
-	if (load_task.cond_var && load_task.need_wait) {
-		load_task.cond_var->notify_all();
-	}
-	load_task.need_wait = false;
-
 	if (thread_waiting_on_backup) {
-		thread_waiting_on[thread_index] = thread_waiting_on_backup;
+		thread_waiting_on[waiter_key] = thread_waiting_on_backup;
 	}
 
 	for (int tid : yielders) {
@@ -1121,6 +1122,11 @@ Ref<ResourceLoader::LoadToken> ResourceLoader::_load_start(const String &p_path,
 			} else {
 				load_task_ptr->thread_id = Thread::get_caller_id();
 			}
+			// Others may find the load as soon as the mutex is released, and have to wait for it rather than run it.
+			load_task_ptr->started_load = true;
+			load_task_ptr->runner_key = _get_waiter_key();
+			load_task_ptr->runner_id = Thread::get_caller_id();
+			load_tasks_in_use++; // Whoever waits may mark it as failed on exit, while this thread is still at it.
 			_add_load_wait(curr_load_task, load_task_ptr);
 		} else {
 			queued_load_tasks.insert(load_task_ptr);
@@ -1132,6 +1138,7 @@ Ref<ResourceLoader::LoadToken> ResourceLoader::_load_start(const String &p_path,
 		_run_load_task(load_task_ptr);
 
 		MutexLock thread_load_lock(thread_load_mutex);
+		load_tasks_in_use--;
 		_remove_load_wait(curr_load_task, load_task_ptr);
 	}
 
@@ -1364,19 +1371,17 @@ Ref<Resource> ResourceLoader::_load_complete_inner(LoadToken &p_load_token, Erro
 		}
 		_add_load_wait(curr_load_task, &load_task);
 
-		bool loader_is_wtp = load_task.task_id != 0;
-		if (loader_is_wtp) {
-			// Loading thread is in the worker pool.
-			load_tasks_in_use++;
-			p_thread_load_lock.temp_unlock();
+		load_tasks_in_use++;
+		p_thread_load_lock.temp_unlock();
 
-			// The wtp won't let us wait on tasks that are older than us. But ResourceLoader has its own
-			// deadlock detection and prevention in _run_load_task(), rely on that instead.
-			load_task.load_token->reference();
-			_run_load_task(&load_task);
+		// The wtp won't let us wait on tasks that are older than us, and knows nothing about loads on other threads.
+		// But ResourceLoader has its own deadlock detection and prevention in _run_load_task(), rely on that instead.
+		load_task.load_token->reference();
+		_run_load_task(&load_task);
 
-			p_thread_load_lock.temp_relock();
-			load_tasks_in_use--;
+		p_thread_load_lock.temp_relock();
+		load_tasks_in_use--;
+		if (load_task.task_id != 0) {
 			load_task.awaited = true;
 			// Mark nested loads with the same task id as awaited.
 			for (KeyValue<String, ResourceLoader::ThreadLoadTask> &E : thread_load_tasks) {
@@ -1384,34 +1389,9 @@ Ref<Resource> ResourceLoader::_load_complete_inner(LoadToken &p_load_token, Erro
 					E.value.awaited = true;
 				}
 			}
-
-			DEV_ASSERT(load_task.status == THREAD_LOAD_FAILED || load_task.status == THREAD_LOAD_LOADED);
-		} else if (load_task.need_wait) {
-			// Loading thread is main or user thread.
-			if (!load_task.cond_var) {
-				load_task.cond_var = memnew(ConditionVariable);
-			}
-			load_task.awaiters_count++;
-			load_tasks_in_use++;
-			// The thread in charge may need a lock held here, such as the one of the script cache.
-			WorkerThreadPool::unlock_allowed_mutexes();
-			do {
-				load_task.cond_var->wait(p_thread_load_lock);
-				DEV_ASSERT((p_load_token.task_if_unregistered || thread_load_tasks.has(p_load_token.local_path)) && p_load_token.get_reference_count());
-			} while (load_task.need_wait);
-			// Never relock while holding the loader's own mutex, as others lock the two in the opposite order.
-			p_thread_load_lock.temp_unlock();
-			WorkerThreadPool::relock_allowed_mutexes();
-			p_thread_load_lock.temp_relock();
-			load_tasks_in_use--;
-			load_task.awaiters_count--;
-			if (load_task.awaiters_count == 0) {
-				memdelete(load_task.cond_var);
-				load_task.cond_var = nullptr;
-			}
-
-			DEV_ASSERT(load_task.status == THREAD_LOAD_FAILED || load_task.status == THREAD_LOAD_LOADED);
 		}
+
+		DEV_ASSERT(load_task.status == THREAD_LOAD_FAILED || load_task.status == THREAD_LOAD_LOADED);
 		_remove_load_wait(curr_load_task, &load_task);
 	}
 
@@ -2099,10 +2079,6 @@ void ResourceLoader::clear_thread_load_tasks() {
 		if (thread_load_tasks.size()) {
 			for (KeyValue<String, ResourceLoader::ThreadLoadTask> &E : thread_load_tasks) {
 				if (E.value.status == THREAD_LOAD_IN_PROGRESS) {
-					if (E.value.cond_var && E.value.need_wait) {
-						E.value.cond_var->notify_all();
-					}
-					E.value.need_wait = false;
 					none_running = false;
 				}
 			}

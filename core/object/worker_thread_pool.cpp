@@ -103,6 +103,7 @@ void WorkerThreadPool::_process_task(Task *p_task) {
 	int pool_thread_index = thread_ids[Thread::get_caller_id()];
 	ThreadData &curr_thread = threads[pool_thread_index];
 	Task *prev_task = nullptr; // In case this is recursively called.
+	bool skips_script_tasks_backup = false;
 
 	bool safe_for_nodes_backup = is_current_thread_safe_for_nodes();
 	CallQueue *call_queue_backup = MessageQueue::get_singleton() != MessageQueue::get_main_singleton() ? MessageQueue::get_singleton() : nullptr;
@@ -122,6 +123,8 @@ void WorkerThreadPool::_process_task(Task *p_task) {
 		p_task->pool_thread_index = pool_thread_index;
 		prev_task = curr_thread.current_task;
 		curr_thread.current_task = p_task;
+		skips_script_tasks_backup = curr_thread.skips_script_tasks;
+		curr_thread.skips_script_tasks = false;
 		curr_thread.has_pump_task = p_task->is_pump_task;
 		if (p_task->pending_notify_yield_over) {
 			curr_thread.yield_is_over = true;
@@ -170,6 +173,7 @@ void WorkerThreadPool::_process_task(Task *p_task) {
 #ifdef THREADS_ENABLED
 	{
 		curr_thread.current_task = prev_task;
+		curr_thread.skips_script_tasks = skips_script_tasks_backup;
 		if (low_priority) {
 			low_priority_threads_used--;
 
@@ -316,15 +320,16 @@ void WorkerThreadPool::_notify_threads(const ThreadData *p_current_thread_data, 
 
 	// Second round:
 	// For processing: if the first round wasn't enough, let's try now with threads processing tasks but currently awaiting.
+	// Those that skip scripts' tasks come last, since they may not take what others are sleeping on.
 	for (uint32_t i = 0;
-			i < thread_count && to_process;
+			i < thread_count * 2 && to_process;
 			i++, notify_index = (notify_index + 1) % thread_count) {
 		ThreadData &th = threads[notify_index];
 
 		if (th.signaled) {
 			continue;
 		}
-		if (th.awaited_task) {
+		if (th.awaited_task && (i >= thread_count || !th.skips_script_tasks)) {
 			if (likely(&th != p_current_thread_data)) {
 				th.cond_var.notify_one();
 			}
@@ -350,7 +355,7 @@ WorkerThreadPool::TaskID WorkerThreadPool::add_native_task(void (*p_func)(void *
 	return _add_task(Callable(), p_func, p_userdata, nullptr, p_high_priority, p_description);
 }
 
-WorkerThreadPool::TaskID WorkerThreadPool::_add_task(const Callable &p_callable, void (*p_func)(void *), void *p_userdata, BaseTemplateUserdata *p_template_userdata, bool p_high_priority, const String &p_description, bool p_pump_task) {
+WorkerThreadPool::TaskID WorkerThreadPool::_add_task(const Callable &p_callable, void (*p_func)(void *), void *p_userdata, BaseTemplateUserdata *p_template_userdata, bool p_high_priority, const String &p_description, bool p_pump_task, bool p_script_task) {
 	MutexLock<BinaryMutex> lock(task_mutex);
 
 	// Get a free task
@@ -363,6 +368,7 @@ WorkerThreadPool::TaskID WorkerThreadPool::_add_task(const Callable &p_callable,
 	task->description = p_description;
 	task->template_userdata = p_template_userdata;
 	task->is_pump_task = p_pump_task;
+	task->is_script_task = p_script_task;
 	tasks.insert(id, task);
 
 #ifdef THREADS_ENABLED
@@ -393,7 +399,7 @@ WorkerThreadPool::TaskID WorkerThreadPool::add_task(const Callable &p_action, bo
 }
 
 WorkerThreadPool::TaskID WorkerThreadPool::add_task_bind(const Callable &p_action, bool p_high_priority, const String &p_description) {
-	return _add_task(p_action, nullptr, nullptr, nullptr, p_high_priority, p_description, false);
+	return _add_task(p_action, nullptr, nullptr, nullptr, p_high_priority, p_description, false, true);
 }
 
 bool WorkerThreadPool::is_task_completed(TaskID p_task_id) const {
@@ -557,7 +563,16 @@ void WorkerThreadPool::_wait_collaboratively(ThreadData *p_caller_pool_thread, T
 				}
 			}
 
-			if (p_caller_pool_thread->pool->task_queue.first()) {
+			SelfList<Task> *next_task = task_queue.first();
+			while (next_task && p_caller_pool_thread->skips_script_tasks && next_task->self()->is_script_task) {
+				next_task = next_task->next();
+			}
+			if (next_task) {
+				if (next_task != task_queue.first()) {
+					// It is taken right below, ahead of the ones left to other threads.
+					task_queue.remove(next_task);
+					task_queue.add(next_task);
+				}
 				task_to_process = task_queue.first()->self();
 				if ((p_task == ThreadData::YIELDING || p_caller_pool_thread->has_pump_task == true) && task_to_process->is_pump_task) {
 					task_to_process = nullptr;
@@ -715,6 +730,14 @@ void WorkerThreadPool::yield(uint64_t p_max_wait_usec) {
 		ScriptServer::thread_enter();
 	} else {
 		task_mutex.unlock();
+	}
+}
+
+void WorkerThreadPool::set_caller_skips_script_tasks(bool p_skip) {
+	int th_index = get_thread_index();
+	if (th_index != -1) {
+		MutexLock task_lock(task_mutex);
+		threads[th_index].skips_script_tasks = p_skip;
 	}
 }
 
