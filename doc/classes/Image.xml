@@ -821,7 +821,22 @@
 		<constant name="FORMAT_ASTC_6x6_HDR" value="48" enum="Format">
 			Same format as [constant FORMAT_ASTC_6x6], but with the hint to let the GPU know it is used for HDR.
 		</constant>
-		<constant name="FORMAT_MAX" value="49" enum="Format">
+		<constant name="FORMAT_L16" value="49" enum="Format">
+			OpenGL texture format [code]GL_R16[/code] where there is one component, luminance, a 16-bit unsigned normalized integer.
+		</constant>
+		<constant name="FORMAT_LA16" value="50" enum="Format">
+			OpenGL texture format [code]GL_RG16[/code] where there are two components, luminance and alpha, each a 16-bit unsigned normalized integer.
+		</constant>
+		<constant name="FORMAT_LH" value="51" enum="Format">
+			OpenGL texture format [code]GL_R16F[/code] where there is one component, luminance, a 16-bit half-precision floating-point value.
+		</constant>
+		<constant name="FORMAT_LAH" value="52" enum="Format">
+			OpenGL texture format [code]GL_RG16F[/code] where there are two components, luminance and alpha, each a 16-bit half-precision floating-point value.
+		</constant>
+		<constant name="FORMAT_LF" value="53" enum="Format">
+			OpenGL texture format [code]GL_R32F[/code] where there is one component, luminance, a 32-bit floating-point value.
+		</constant>
+		<constant name="FORMAT_MAX" value="54" enum="Format">
 			Represents the size of the [enum Format] enum.
 		</constant>
 		<constant name="INTERPOLATE_NEAREST" value="0" enum="Interpolation">
