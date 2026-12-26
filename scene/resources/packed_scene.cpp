@@ -1786,6 +1786,7 @@ Ref<PackedScene> SceneState::_extract_runtime_plan_scene(const Ref<SceneInstanti
 	ERR_FAIL_NULL_V(source_plan_node, Ref<PackedScene>());
 	ERR_FAIL_COND_V(source_plan_node->pruned || source_plan_node->flattened, Ref<PackedScene>());
 	ERR_FAIL_COND_V(source_plan_node->source_state.is_null(), Ref<PackedScene>());
+	ERR_FAIL_COND_V_MSG(source_plan_node->source_state->is_node_instance_placeholder(source_plan_node->source_node_idx), Ref<PackedScene>(), "Cannot extract an instance placeholder, as it cannot be the root of a scene. Load the scene it stands for instead.");
 
 	Ref<SceneInstantiationPlan> extracted_plan;
 	extracted_plan.instantiate();
@@ -2173,7 +2174,9 @@ int SceneState::_append_runtime_plan_node(const Ref<SceneInstantiationPlan> &p_r
 
 	const StringName node_name = p_name_override == StringName() ? p_source_state->get_node_name(p_source_node_idx) : p_name_override;
 	StringName node_type = p_source_state->get_node_type(p_source_node_idx);
-	if (node_type == StringName() && source_node.type == TYPE_INSTANTIATED) {
+	if (p_source_state->is_node_instance_placeholder(p_source_node_idx)) {
+		node_type = InstancePlaceholder::get_class_static();
+	} else if (node_type == StringName() && source_node.type == TYPE_INSTANTIATED) {
 		node_type = StringName("TYPE_INSTANTIATED");
 	}
 
@@ -2222,11 +2225,12 @@ bool SceneState::_runtime_plan_requires_legacy_fallback(const Ref<SceneInstantia
 		}
 
 		const NodeData &source_node = source_state->nodes[plan_node.source_node_idx];
-		// Expanded instance roots and TYPE_INSTANTIATED override stubs are already
-		// represented in the runtime plan. Only unresolved scene-instance records,
-		// such as placeholders that could not be expanded into plan nodes, still
-		// need the legacy instantiate path.
-		if (source_node.instance >= 0 && !plan_node.instance_root) {
+		// Expanded instance roots, TYPE_INSTANTIATED override stubs and instance
+		// placeholders are already represented in the runtime plan. Only unresolved
+		// scene-instance records, such as missing scenes, or placeholders that are
+		// to be loaded at once, still need the legacy instantiate path.
+		const bool is_plan_placeholder = !disable_placeholders && source_state->is_node_instance_placeholder(plan_node.source_node_idx);
+		if (source_node.instance >= 0 && !plan_node.instance_root && !is_plan_placeholder) {
 			return true;
 		}
 
@@ -2529,7 +2533,21 @@ Node *SceneState::_materialize_runtime_plan_node(const Ref<SceneInstantiationPla
 	ERR_FAIL_COND_V(plan_node->source_node_idx < 0 || plan_node->source_node_idx >= source_state->nodes.size(), nullptr);
 	const NodeData &source_node = source_state->nodes[plan_node->source_node_idx];
 
-	Object *obj = ::ClassDB::instantiate(plan_node->type);
+	Object *obj = nullptr;
+	if (source_state->is_node_instance_placeholder(plan_node->source_node_idx)) {
+		// ClassDB cannot instantiate this class.
+		InstancePlaceholder *placeholder = memnew(InstancePlaceholder);
+		const String scene_path = source_state->get_node_instance_placeholder(plan_node->source_node_idx);
+		placeholder->set_instance_path(scene_path);
+		placeholder->set_scene_instance_load_placeholder(true);
+		if (!p_apply_customization) {
+			// An extracted scene is packed again, and packing takes a placeholder's path from here.
+			placeholder->set_scene_file_path(scene_path);
+		}
+		obj = placeholder;
+	} else {
+		obj = ::ClassDB::instantiate(plan_node->type);
+	}
 	Node *node = Object::cast_to<Node>(obj);
 	if (!node) {
 		if (obj) {

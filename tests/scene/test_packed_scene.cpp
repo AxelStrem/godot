@@ -39,6 +39,7 @@ TEST_FORCE_LINK(test_packed_scene)
 #include "core/io/resource_saver.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "scene/main/instance_placeholder.h"
 #include "scene/resources/packed_scene.h"
 #include "tests/test_utils.h"
 
@@ -1200,6 +1201,49 @@ TEST_CASE("[PackedScene] Runtime plan gives unnamed copies a free name") {
 
 	memdelete(scene);
 	memdelete(instance);
+}
+
+TEST_CASE("[PackedScene] Runtime plan customization keeps instance placeholders") {
+	ExtractingPlanningNode *scene = ExtractingPlanningNode::create_registered();
+	scene->set_name("Scene");
+
+	Node *deferred_root = memnew(Node);
+	deferred_root->set_name("Deferred");
+	scene->add_child(deferred_root);
+	deferred_root->set_owner(scene);
+
+	// One placeholder stays in the scene, the other is extracted with its parent.
+	for (Node *parent : { (Node *)scene, deferred_root }) {
+		Node *child = memnew(Node);
+		child->set_name("Placeholder");
+		child->set_scene_file_path("res://placeholder_target.tscn");
+		child->set_scene_instance_load_placeholder(true);
+		parent->add_child(child);
+		child->set_owner(scene);
+	}
+
+	PackedScene packed_scene;
+	CHECK_EQ(packed_scene.pack(scene), OK);
+
+	ExtractingPlanningNode *instance = Object::cast_to<ExtractingPlanningNode>(packed_scene.instantiate());
+	REQUIRE(instance != nullptr);
+	CHECK(instance->get_node_or_null(NodePath("Deferred")) == nullptr);
+	InstancePlaceholder *placeholder = Object::cast_to<InstancePlaceholder>(instance->get_node_or_null(NodePath("Placeholder")));
+	REQUIRE(placeholder != nullptr);
+	CHECK_EQ(placeholder->get_instance_path(), "res://placeholder_target.tscn");
+	CHECK_EQ(placeholder->get_owner(), instance);
+
+	Ref<PackedScene> extracted_scene = instance->get_extracted_scene();
+	REQUIRE(extracted_scene.is_valid());
+	Node *extracted = extracted_scene->instantiate();
+	REQUIRE(extracted != nullptr);
+	InstancePlaceholder *extracted_placeholder = Object::cast_to<InstancePlaceholder>(extracted->get_node_or_null(NodePath("Placeholder")));
+	REQUIRE(extracted_placeholder != nullptr);
+	CHECK_EQ(extracted_placeholder->get_instance_path(), "res://placeholder_target.tscn");
+
+	memdelete(scene);
+	memdelete(instance);
+	memdelete(extracted);
 }
 
 TEST_CASE("[PackedScene] Runtime plan customization resolves deferred node properties") {
