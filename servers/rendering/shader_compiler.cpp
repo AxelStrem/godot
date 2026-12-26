@@ -946,16 +946,8 @@ String ShaderCompiler::_dump_node_code(const SL::Node *p_node, int p_level, Gene
 			if (p_default_actions.renames.has(vnode->name)) {
 				code = p_default_actions.renames[vnode->name];
 			} else {
-				bool param_found = false;
-				if (function) {
-					for (const SL::FunctionNode::Argument &argument : function->arguments) {
-						if (argument.name == vnode->name) {
-							param_found = true;
-							break;
-						}
-					}
-				}
-				if (!param_found && shader->uniforms.has(vnode->name)) {
+				// A local variable or a parameter may share its name with a uniform declared after the function.
+				if (!vnode->is_local && shader->uniforms.has(vnode->name)) {
 					//its a uniform!
 					const ShaderLanguage::ShaderNode::Uniform &u = shader->uniforms[vnode->name];
 					if (u.is_texture()) {
@@ -1080,16 +1072,8 @@ String ShaderCompiler::_dump_node_code(const SL::Node *p_node, int p_level, Gene
 			if (p_default_actions.renames.has(anode->name)) {
 				code = p_default_actions.renames[anode->name];
 			} else {
-				bool param_found = false;
-				if (function) {
-					for (const SL::FunctionNode::Argument &argument : function->arguments) {
-						if (argument.name == anode->name) {
-							param_found = true;
-							break;
-						}
-					}
-				}
-				if (!param_found && shader->uniforms.has(anode->name)) {
+				// A local variable or a parameter may share its name with a uniform declared after the function.
+				if (!anode->is_local && shader->uniforms.has(anode->name)) {
 					//its a uniform!
 					const ShaderLanguage::ShaderNode::Uniform &u = shader->uniforms[anode->name];
 					if (u.is_texture()) {
@@ -1303,16 +1287,19 @@ String ShaderCompiler::_dump_node_code(const SL::Node *p_node, int p_level, Gene
 							// If we're doing a texture lookup we need to check our texture argument
 							StringName texture_uniform;
 							bool correct_texture_uniform = false;
+							bool is_local_texture = false; // A parameter, which may share its name with a uniform.
 
 							switch (onode->arguments[i]->type) {
 								case SL::Node::NODE_TYPE_VARIABLE: {
 									const SL::VariableNode *varnode = static_cast<const SL::VariableNode *>(onode->arguments[i]);
 									texture_uniform = varnode->name;
+									is_local_texture = varnode->is_local;
 									correct_texture_uniform = true;
 								} break;
 								case SL::Node::NODE_TYPE_ARRAY: {
 									const SL::ArrayNode *anode = static_cast<const SL::ArrayNode *>(onode->arguments[i]);
 									texture_uniform = anode->name;
+									is_local_texture = anode->is_local;
 									correct_texture_uniform = true;
 								} break;
 								default:
@@ -1327,7 +1314,7 @@ String ShaderCompiler::_dump_node_code(const SL::Node *p_node, int p_level, Gene
 								if (actions.custom_samplers.has(texture_uniform)) {
 									sampler_name = actions.custom_samplers[texture_uniform];
 								} else {
-									if (shader->uniforms.has(texture_uniform)) {
+									if (!is_local_texture && shader->uniforms.has(texture_uniform)) {
 										const ShaderLanguage::ShaderNode::Uniform &u = shader->uniforms[texture_uniform];
 										if (u.hint == ShaderLanguage::ShaderNode::Uniform::HINT_SCREEN_TEXTURE) {
 											is_screen_texture = true;
@@ -1391,7 +1378,7 @@ String ShaderCompiler::_dump_node_code(const SL::Node *p_node, int p_level, Gene
 							} else if (correct_texture_uniform && RS::get_singleton()->is_low_end()) {
 								// Texture function on low end hardware (i.e. OpenGL).
 
-								if (shader->uniforms.has(texture_uniform)) {
+								if (!is_local_texture && shader->uniforms.has(texture_uniform)) {
 									const ShaderLanguage::ShaderNode::Uniform &u = shader->uniforms[texture_uniform];
 									if (actions.check_multiview_samplers) {
 										if (u.hint == ShaderLanguage::ShaderNode::Uniform::HINT_SCREEN_TEXTURE) {
