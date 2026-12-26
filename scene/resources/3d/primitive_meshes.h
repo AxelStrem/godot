@@ -433,7 +433,7 @@ private:
 	Ref<Curve> width_curve;
 	bool extend_edges = false;
 
-	TesselationMode tesselation_mode = TESSELATION_BAKED; 
+	TesselationMode tesselation_mode = TESSELATION_BAKED;
 	float tesselation_tolerance = 4.0;
 
 	Vector3 up_vector = Vector3(0.0, 1.0, 0.0);
@@ -460,8 +460,8 @@ private:
 		Vector3 position;
 		Vector3 tangent_next;
 		Vector3 tangent_prev;
-		float partial_length;
-		float tilt;
+		float partial_length = 0.0;
+		float tilt = 0.0;
 		bool corner_point = false;
 	};
 
@@ -474,7 +474,7 @@ private:
 		int source_index;
 		int next_point;
 		int prev_point;
-		char edge;
+		int8_t edge;
 		bool filter = false;
 		bool removed = false;
 		bool next_connected = true;

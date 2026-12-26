@@ -3980,7 +3980,6 @@ bool TextMesh::is_uppercase() const {
 	return uppercase;
 }
 
-
 void Curve3DMesh::_update_lightmap_size() {
 	// A bent mesh keeps its source's UV2, so there is no size to hint.
 	if (get_add_uv2() && profile != PROFILE_MESH && curve.is_valid() && (curve->get_point_count() > 1)) {
@@ -3989,7 +3988,7 @@ void Curve3DMesh::_update_lightmap_size() {
 		float padding = get_uv2_padding();
 
 		float lightmap_length = curve->get_baked_length();
-		if(extend_edges && !curve->is_closed()) {
+		if (extend_edges && !curve->is_closed()) {
 			float extra_length = 1.0;
 			if (width_curve.is_valid()) {
 				extra_length += width_curve->sample(0.0);
@@ -4004,11 +4003,10 @@ void Curve3DMesh::_update_lightmap_size() {
 			lightmap_width *= MAX(width_curve->get_max_value(), width_curve->get_min_value());
 		}
 		float width_padding = 1.0;
-		if(profile == PROFILE_CROSS) {
+		if (profile == PROFILE_CROSS) {
 			lightmap_width *= segments;
 			width_padding *= segments;
-		}
-		else if(profile == PROFILE_TUBE) {
+		} else if (profile == PROFILE_TUBE) {
 			lightmap_width *= Math::PI;
 			width_padding = 0.0;
 		}
@@ -4025,19 +4023,18 @@ void Curve3DMesh::_create_mesh_array(Array &p_arr) const {
 	Vector<Vector2> uvs;
 	Vector<Vector2> uv2s;
 	Vector<int> indices;
-	
+
 	// Only used if we calculate UV2
 	float _uv2_padding = get_uv2_padding() * texel_size;
 	bool _add_uv2 = get_add_uv2();
 
-	if(curve.is_valid() && (curve->get_point_count() > 1))
-	{		
+	if (curve.is_valid() && (curve->get_point_count() > 1)) {
 		LocalVector<CenterPoint> center_points;
 		float total_length = 0.0;
-		
+
 		_generate_curve_points(center_points, total_length);
-		
-		int radial_segments = (profile==PROFILE_FLAT) ? 1 : segments;
+
+		int radial_segments = (profile == PROFILE_FLAT) ? 1 : segments;
 		const bool interleave = interleave_vertices && (profile != PROFILE_TUBE);
 
 		if (profile == PROFILE_MESH) {
@@ -4065,7 +4062,7 @@ void Curve3DMesh::_create_mesh_array(Array &p_arr) const {
 	if (indices.is_empty()) {
 		// If empty, add single triangle to suppress errors.
 		points.push_back(Vector3());
-		normals.push_back(Vector3(0.0,1.0,0.0));
+		normals.push_back(Vector3(0.0, 1.0, 0.0));
 		uvs.push_back(Vector2());
 		if (_add_uv2) {
 			uv2s.push_back(Vector2());
@@ -4088,7 +4085,6 @@ void Curve3DMesh::_create_mesh_array(Array &p_arr) const {
 	}
 	p_arr[RSE::ARRAY_INDEX] = indices;
 }
-
 
 // Mirrors Curve3D::_bake_segment3d(), walking the subdivision in order so the points come out sorted.
 void Curve3DMesh::_tessellate_segment(LocalVector<CenterPoint> &r_points, const Vector3 &p_a, const Vector3 &p_control_a, const Vector3 &p_control_b, const Vector3 &p_b,
@@ -4115,19 +4111,18 @@ void Curve3DMesh::_tessellate_segment(LocalVector<CenterPoint> &r_points, const 
 	}
 }
 
-void Curve3DMesh::_generate_curve_points(LocalVector<CenterPoint> &center_points, float &total_length) const {	
+void Curve3DMesh::_generate_curve_points(LocalVector<CenterPoint> &center_points, float &total_length) const {
 	int point_count = 0;
-	switch(tesselation_mode)
-	{
+	switch (tesselation_mode) {
 		case TESSELATION_BAKED: {
 			PackedVector3Array pts = curve->get_baked_points();
-			PackedFloat32Array tilts = curve->get_baked_tilts();
+			const Vector<real_t> tilts = curve->get_baked_tilts();
 			point_count = pts.size();
-			if(curve->is_closed()) {
+			if (curve->is_closed()) {
 				point_count--;
 			}
 			center_points.resize(point_count);
-			for(int i = 0; i < point_count; i++) {
+			for (int i = 0; i < point_count; i++) {
 				center_points[i].position = pts[i];
 				center_points[i].tilt = tilts[i];
 			}
@@ -4166,31 +4161,31 @@ void Curve3DMesh::_generate_curve_points(LocalVector<CenterPoint> &center_points
 		case TESSELATION_DISABLED: {
 			point_count = curve->get_point_count();
 			center_points.resize(point_count);
-			for(int i = 0; i < point_count; i++) {
+			for (int i = 0; i < point_count; i++) {
 				center_points[i].position = curve->get_point_position(i);
-				center_points[i].tilt = curve->get_point_tilt(i);					
+				center_points[i].tilt = curve->get_point_tilt(i);
 			}
 		} break;
-	}	
+	}
 
 	// Calculate auxiliary data for the center points of the curve: tangents, partial lengths, corner points, etc.
 	// First point:
 	Vector3 next = center_points[1].position;
 	Vector3 next_dir = (next - center_points[0].position).normalized();
 	Vector3 prev_dir = next_dir;
-	if(curve->is_closed()) {
+	if (curve->is_closed()) {
 		prev_dir = (center_points[0].position - center_points[point_count - 1].position).normalized();
 	}
-	
+
 	center_points[0].tangent_prev = prev_dir;
 	center_points[0].tangent_next = next_dir;
 
 	total_length = 0.0;
 	center_points[0].partial_length = total_length;
 
-	if(extend_edges && profile != PROFILE_MESH && !curve->is_closed()) {
+	if (extend_edges && profile != PROFILE_MESH && !curve->is_closed()) {
 		float extra_width = width * 0.5;
-		if(width_curve.is_valid()) {
+		if (width_curve.is_valid()) {
 			extra_width *= width_curve->sample(0.0);
 		}
 		center_points[0].position -= next_dir * extra_width;
@@ -4198,11 +4193,11 @@ void Curve3DMesh::_generate_curve_points(LocalVector<CenterPoint> &center_points
 	}
 
 	// Middle section:
-	for(int i = 1; i < point_count-1; i++) {
-		Vector3 prev_vec = center_points[i].position - center_points[i-1].position;
+	for (int i = 1; i < point_count - 1; i++) {
+		Vector3 prev_vec = center_points[i].position - center_points[i - 1].position;
 		float prev_length = prev_vec.length();
 		prev_dir = prev_vec.normalized();
-		next_dir = (center_points[i+1].position - center_points[i].position).normalized();
+		next_dir = (center_points[i + 1].position - center_points[i].position).normalized();
 		total_length += prev_length;
 		center_points[i].partial_length = total_length;
 		center_points[i].tangent_prev = prev_dir;
@@ -4216,21 +4211,21 @@ void Curve3DMesh::_generate_curve_points(LocalVector<CenterPoint> &center_points
 	next_dir = prev_dir;
 	total_length += prev_length;
 	center_points[point_count - 1].partial_length = total_length;
-	if(curve->is_closed()) {
+	if (curve->is_closed()) {
 		next_dir = (center_points[0].position - center_points[point_count - 1].position);
 		float extra_length = next_dir.length();
-		if(extra_length > 0.0) {
+		if (extra_length > 0.0) {
 			next_dir /= extra_length;
 		}
 		total_length += extra_length;
-	}	
+	}
 	center_points[point_count - 1].tangent_prev = prev_dir;
 	center_points[point_count - 1].tangent_next = next_dir;
 
 	// Extend edge points to match the width if needed.
-	if(extend_edges && profile != PROFILE_MESH && !curve->is_closed()) {
+	if (extend_edges && profile != PROFILE_MESH && !curve->is_closed()) {
 		float extra_width = width * 0.5;
-		if(width_curve.is_valid()) {
+		if (width_curve.is_valid()) {
 			extra_width *= width_curve->sample(1.0);
 		}
 		center_points[point_count - 1].position += next_dir * extra_width;
@@ -4239,13 +4234,13 @@ void Curve3DMesh::_generate_curve_points(LocalVector<CenterPoint> &center_points
 	}
 
 	// Prevent edge points from being interleaved or filtered out.
-	if(!curve->is_closed()) {
+	if (!curve->is_closed()) {
 		center_points[point_count - 1].corner_point = true;
 		center_points[0].corner_point = true;
 	}
 }
 
-// The binormal of the frame at a centre point. Every profile takes its frames from here, so a bent
+// The binormal of the frame at a center point. Every profile takes its frames from here, so a bent
 // mesh turns exactly as a ribbon or a tube on the same curve does. With follow_curve, the up vector
 // is carried from point to point, so the points must be visited in order.
 Vector3 Curve3DMesh::_frame_binormal(const CenterPoint &p_point, const Vector3 &p_tangent_avg, Vector3 &r_current_up) const {
@@ -4264,15 +4259,13 @@ Vector3 Curve3DMesh::_frame_binormal(const CenterPoint &p_point, const Vector3 &
 	return binormal;
 }
 
-void Curve3DMesh::_generate_edge_vertices(LocalVector<CenterPoint> &center_points, float total_length, 
-	int radial_segments, float _uv2_padding, LocalVector<EdgePoint> &edge_points) const {
-
+void Curve3DMesh::_generate_edge_vertices(LocalVector<CenterPoint> &center_points, float total_length,
+		int radial_segments, float _uv2_padding, LocalVector<EdgePoint> &edge_points) const {
 	const Vector3 up_vector_normalized = up_vector.normalized();
 	float segment_angle = Math::PI;
 	if (profile == PROFILE_CROSS) {
 		segment_angle = Math::PI / radial_segments;
-	}
-	else if (profile == PROFILE_TUBE) {
+	} else if (profile == PROFILE_TUBE) {
 		segment_angle = Math::PI * 2.0 / radial_segments;
 	}
 
@@ -4310,98 +4303,93 @@ void Curve3DMesh::_generate_edge_vertices(LocalVector<CenterPoint> &center_point
 	}
 
 	for (int i = 0; i < point_count; i++) {
-
 		float corner_cosine = center_points[i].tangent_prev.dot(center_points[i].tangent_next);
 		center_points[i].corner_point = center_points[i].corner_point || (corner_cosine < corner_scalar_threshold);
 
 		float local_width = 1.0;
 		float u = center_points[i].partial_length / total_length;
 
-		if(width_curve.is_valid())
-		{
+		if (width_curve.is_valid()) {
 			local_width = width_curve->sample(u);
 		}
 
 		Vector3 binormal, spoke;
 		Vector3 tangent_avg = (center_points[i].tangent_next + center_points[i].tangent_prev).normalized();
 
-		float width_correction;
+		float width_correction = 1.0;
 		Vector3 width_correction_dir;
 
-		if(!zero_width) {
+		if (!zero_width) {
 			binormal = _frame_binormal(center_points[i], tangent_avg, current_up);
 			spoke = binormal * width * local_width * 0.5;
 
-			width_correction = sqrt(2.0/(1.0 + corner_cosine));
+			width_correction = sqrt(2.0 / (1.0 + corner_cosine));
 			width_correction_dir = (center_points[i].tangent_prev - center_points[i].tangent_next).normalized();
 		} else {
-			binormal = Vector3(0.0,0.0,1.0);
-			spoke = Vector3(0.0,0.0,0.0);
-		}			
-		
+			binormal = Vector3(0.0, 0.0, 1.0);
+			spoke = Vector3(0.0, 0.0, 0.0);
+		}
+
 		float v_offset = 0.5;
-		if(scale_UV_by_width){
+		if (scale_UV_by_width) {
 			v_offset *= local_width;
 		}
 
 		EdgePoint point;
 
 		Vector3 tangent = tangent_avg;
-		if(!smooth_shaded_corners && center_points[i].corner_point)
-		{
+		if (!smooth_shaded_corners && center_points[i].corner_point) {
 			tangent = center_points[i].tangent_prev;
 		}
 
 		Vector3 normal = -tangent.cross(binormal).normalized();
-		if(_add_uv2) {
+		if (_add_uv2) {
 			point.uv2.x = padding_h + u * length_h;
 		}
-		if(scale_UV_by_length){
-			u*= total_length;
+		if (scale_UV_by_length) {
+			u *= total_length;
 		}
 		point.uv.x = u;
 		point.tangent = tangent;
 		const Vector3 spoke_perpendicular = tangent_avg.cross(spoke);
 
-		for(int e = 0; e < edge_count; e++) {
+		for (int e = 0; e < edge_count; e++) {
 			int edge = e * 2 - 1;
-			for(int j=0; j < radial_segments; j++) {
-				if(!zero_width)
-				{
+			for (int j = 0; j < radial_segments; j++) {
+				if (!zero_width) {
 					Vector3 spoke_rotated = spoke * segment_cos[j] + spoke_perpendicular * segment_sin[j];
 
 					Vector3 stretched_component = spoke_rotated.dot(width_correction_dir) * width_correction_dir;
 					Vector3 fixed_component = spoke_rotated - stretched_component;
-					spoke_rotated = width_correction*stretched_component + fixed_component;
-			
-					point.position = center_points[i].position + edge*spoke_rotated;
+					spoke_rotated = width_correction * stretched_component + fixed_component;
 
-					const Vector3 normal_base = (profile == PROFILE_TUBE) ? -edge*normal.cross(tangent) : normal;
+					point.position = center_points[i].position + edge * spoke_rotated;
+
+					const Vector3 normal_base = (profile == PROFILE_TUBE) ? -edge * normal.cross(tangent) : normal;
 					point.normal = normal_base * segment_cos[j] + tangent.cross(normal_base) * segment_sin[j];
-				}
-				else {
+				} else {
 					point.position = center_points[i].position;
 					point.normal = normal;
 				}
 
-				if(profile == PROFILE_CROSS && tile_segment_UV) {
-					point.uv.y = (e + j) * length_v;	
-				} else if(profile == PROFILE_TUBE) {
+				if (profile == PROFILE_CROSS && tile_segment_UV) {
+					point.uv.y = (e + j) * length_v;
+				} else if (profile == PROFILE_TUBE) {
 					point.uv.y = (float)j / radial_segments;
 				} else {
-					point.uv.y = 0.5 + edge*v_offset;
+					point.uv.y = 0.5 + edge * v_offset;
 				}
 
-				if(_add_uv2) {
-					point.uv2.y = e*edge_padding + j*length_v;
+				if (_add_uv2) {
+					point.uv2.y = e * edge_padding + j * length_v;
 				}
 
 				int index = edge_points.size();
-				if(index >= radial_segments) {
+				if (index >= radial_segments) {
 					point.prev_point = index - radial_segments;
 					edge_points[point.prev_point].next_point = index;
 				}
-				
+
 				point.source_index = i;
 				point.edge = e;
 				edge_points.push_back(point);
@@ -4409,18 +4397,17 @@ void Curve3DMesh::_generate_edge_vertices(LocalVector<CenterPoint> &center_point
 		}
 
 		// Corner points are duplicated to split normals for flat shading.
-		if(!smooth_shaded_corners && center_points[i].corner_point) {
-
+		if (!smooth_shaded_corners && center_points[i].corner_point) {
 			tangent = center_points[i].tangent_next;
 			normal = -tangent.cross(binormal).normalized();
 
-			for(int e = 0; e < edge_count; e++) {
+			for (int e = 0; e < edge_count; e++) {
 				int edge = e * 2 - 1;
-				for(int j=0; j < radial_segments; j++) {
-					int duplicated_index = edge_points.size() - radial_segments*edge_count;
+				for (int j = 0; j < radial_segments; j++) {
+					int duplicated_index = edge_points.size() - radial_segments * edge_count;
 					point = edge_points[duplicated_index];
 					point.tangent = tangent;
-					const Vector3 normal_base = (profile == PROFILE_TUBE) ? -edge*normal.cross(tangent) : normal;
+					const Vector3 normal_base = (profile == PROFILE_TUBE) ? -edge * normal.cross(tangent) : normal;
 					point.normal = normal_base * segment_cos[j] + tangent.cross(normal_base) * segment_sin[j];
 					int index = edge_points.size();
 					point.prev_point = index - radial_segments;
@@ -4433,13 +4420,13 @@ void Curve3DMesh::_generate_edge_vertices(LocalVector<CenterPoint> &center_point
 		}
 	}
 
-	for(int j=0; j < radial_segments; j++) {
+	for (int j = 0; j < radial_segments; j++) {
 		edge_points[edge_points.size() - radial_segments + j].next_point = j;
 		edge_points[j].prev_point = edge_points.size() - radial_segments + j;
-		if(!curve->is_closed()) {
-			for(int e=0;e<edge_count;e++) {
-				edge_points[j+e*radial_segments].prev_connected = false;
-				edge_points[edge_points.size() - (edge_count-e)*radial_segments + j].next_connected = false;
+		if (!curve->is_closed()) {
+			for (int e = 0; e < edge_count; e++) {
+				edge_points[j + e * radial_segments].prev_connected = false;
+				edge_points[edge_points.size() - (edge_count - e) * radial_segments + j].next_connected = false;
 			}
 		}
 	}
@@ -4451,17 +4438,17 @@ void Curve3DMesh::_generate_edge_vertices(LocalVector<CenterPoint> &center_point
 
 void Curve3DMesh::_interleave_edge_vertices(LocalVector<EdgePoint> &edge_points, LocalVector<CenterPoint> &center_points, int radial_segments) const {
 	for (int j = 0; j < radial_segments; j++) {
-		EdgePoint* point = &edge_points[j];
+		EdgePoint *point = &edge_points[j];
 		int point_index = 0;
 		while (point->next_point >= point_index) {
 			point_index = point->next_point;
 			EdgePoint *next_point = &edge_points[point->next_point];
 			// Every walk over a chain starts at its first point, so it is kept on a closed curve too,
 			// where it is not a corner.
-			if ((center_points[point->source_index].corner_point) || 
-				(center_points[next_point->source_index].corner_point) || 
-				(point->source_index == next_point->source_index) ||
-				(point == &edge_points[j])) {
+			if ((center_points[point->source_index].corner_point) ||
+					(center_points[next_point->source_index].corner_point) ||
+					(point->source_index == next_point->source_index) ||
+					(point == &edge_points[j])) {
 				point = next_point;
 				continue;
 			}
@@ -4499,251 +4486,243 @@ void Curve3DMesh::_filter_overlapping_vertices(LocalVector<EdgePoint> &edge_poin
 	while (points_removed && passes++ < max_steps) {
 		points_removed = false;
 		for (int j = 0; j < radial_segments; j++) {
-				
-				int point_index = j;
-				int last_index = -1;
-				EdgePoint *point = &edge_points[point_index];
-				int next_index = point->next_point;
-				EdgePoint *next_point = &edge_points[next_index];
-				int steps = 0;
-				int skips = 0;
-				while (point_index > last_index && steps < max_steps) {
-					
-					if ((next_index < point_index) && !curve->is_closed()) {
+			int point_index = j;
+			int last_index = -1;
+			EdgePoint *point = &edge_points[point_index];
+			int next_index = point->next_point;
+			EdgePoint *next_point = &edge_points[next_index];
+			int steps = 0;
+			int skips = 0;
+			while (point_index > last_index && steps < max_steps) {
+				if ((next_index < point_index) && !curve->is_closed()) {
+					break;
+				}
+				if (next_point->edge == point->edge) {
+					Vector3 center_dir = center_points[next_point->source_index].position - center_points[point->source_index].position;
+					Vector3 next_dir = next_point->position - point->position;
+					if (next_dir.dot(center_dir) < 0.0) {
+						point->filter = true;
+						next_point->filter = true;
+					}
+
+					if (profile == PROFILE_TUBE) {
+						const EdgePoint *top_point = &edge_points[point_index - j + ((j + 1) % radial_segments)];
+						const EdgePoint *bottom_point = &edge_points[next_index - j + ((j + radial_segments - 1) % radial_segments)];
+
+						while (top_point->filter) {
+							if (center_points[top_point->source_index].corner_point) {
+								break;
+							}
+							top_point = &edge_points[top_point->prev_point];
+						}
+
+						while (bottom_point->filter) {
+							if (center_points[bottom_point->source_index].corner_point) {
+								break;
+							}
+							bottom_point = &edge_points[bottom_point->next_point];
+						}
+
+						Vector3 top_dir = top_point->position - point->position;
+						Vector3 bottom_dir = bottom_point->position - next_point->position;
+						if (top_dir.cross(next_dir).dot(point->normal) < 0.0) {
+							Vector3 top_side = top_point->position - center_points[top_point->source_index].position;
+							Vector3 next_side = next_point->position - center_points[next_point->source_index].position;
+							Vector3 point_side = point->position - center_points[point->source_index].position;
+							if (top_side.dot(point_side) > 0.0 && top_side.dot(next_side) > 0.0) {
+								point->filter = true;
+							}
+						}
+
+						if (next_dir.cross(bottom_dir).dot(point->normal) < 0.0) {
+							Vector3 bottom_side = bottom_point->position - center_points[bottom_point->source_index].position;
+							Vector3 next_side = next_point->position - center_points[next_point->source_index].position;
+							Vector3 point_side = point->position - center_points[point->source_index].position;
+							if (bottom_side.dot(point_side) > 0.0 && bottom_side.dot(next_side) > 0.0) {
+								next_point->filter = true;
+							}
+						}
+					}
+
+					last_index = point_index;
+					point_index = point->next_point;
+					point = &edge_points[point_index];
+					next_index = point->next_point;
+					next_point = &edge_points[next_index];
+					steps++;
+					skips = 0;
+				} else {
+					if (++skips > max_steps) {
 						break;
 					}
-					if (next_point->edge == point->edge) {
-
-						Vector3 center_dir = center_points[next_point->source_index].position - center_points[point->source_index].position;
-						Vector3 next_dir = next_point->position - point->position;
-						if (next_dir.dot(center_dir) < 0.0) { 
-							point->filter = true;
-							next_point->filter = true;											
-						} 
-
-						if (profile == PROFILE_TUBE) {
-							const EdgePoint* top_point = &edge_points[point_index - j + ((j + 1) % radial_segments)];
-							const EdgePoint* bottom_point = &edge_points[next_index - j + ((j + radial_segments - 1) % radial_segments)];
-
-							while (top_point->filter) {
-								if (center_points[top_point->source_index].corner_point) {
-									break;
-								}
-								top_point = &edge_points[top_point->prev_point];
-							}
-
-							while (bottom_point->filter) {
-								if (center_points[bottom_point->source_index].corner_point) {
-									break;
-								}
-								bottom_point = &edge_points[bottom_point->next_point];
-							}
-
-							Vector3 top_dir = top_point->position - point->position;
-							Vector3 bottom_dir = bottom_point->position - next_point->position;
-							if (top_dir.cross(next_dir).dot(point->normal) < 0.0) {
-								Vector3 top_side = top_point->position - center_points[top_point->source_index].position;
-								Vector3 next_side = next_point->position - center_points[next_point->source_index].position;
-								Vector3 point_side = point->position - center_points[point->source_index].position;
-								if (top_side.dot(point_side) > 0.0 && top_side.dot(next_side) > 0.0) {
-									point->filter = true;
-								}
-							}
-
-							if (next_dir.cross(bottom_dir).dot(point->normal) < 0.0) {
-								Vector3 bottom_side = bottom_point->position - center_points[bottom_point->source_index].position;
-								Vector3 next_side = next_point->position - center_points[next_point->source_index].position;
-								Vector3 point_side = point->position - center_points[point->source_index].position;
-								if (bottom_side.dot(point_side) > 0.0 && bottom_side.dot(next_side) > 0.0) {
-									next_point->filter = true;
-								}
-							}
-						}
-
-						last_index = point_index;
-						point_index = point->next_point;
-						point = &edge_points[point_index];
-						next_index = point->next_point;
-						next_point = &edge_points[next_index];
-						steps++;
-						skips = 0;
-					}
-					else {
-						if (++skips > max_steps) {
-							break;
-						}
-						next_index = next_point->next_point;
-						next_point = &edge_points[next_index];
-					}
-				}
-			}
-
-			for (uint32_t k = 0; k < edge_points.size(); ++k) {
-				EdgePoint *point = &edge_points[k];
-				if (point->filter) {
-					// A chain's first point is kept: the walks start there (see _interleave_edge_vertices).
-					// Each chain also keeps a point on each edge, which _generate_triangles needs. An open
-					// curve's end points are corners, but a closed curve may lose a whole overlapping edge.
-					int *edge_live = &live_points[(k % radial_segments) * 2 + point->edge];
-					if (center_points[point->source_index].corner_point || (point->next_point == point->prev_point) ||
-							point->removed || k < (uint32_t)radial_segments || *edge_live <= 1) {
-						point->filter = false;
-					}
-					else {
-						REMOVE_POINT(*point)
-						(*edge_live)--;
-						point->removed = true;
-						point->filter = false;
-						points_removed = true;
-					}
+					next_index = next_point->next_point;
+					next_point = &edge_points[next_index];
 				}
 			}
 		}
+
+		for (uint32_t k = 0; k < edge_points.size(); ++k) {
+			EdgePoint *point = &edge_points[k];
+			if (point->filter) {
+				// A chain's first point is kept: the walks start there (see _interleave_edge_vertices).
+				// Each chain also keeps a point on each edge, which _generate_triangles needs. An open
+				// curve's end points are corners, but a closed curve may lose a whole overlapping edge.
+				int *edge_live = &live_points[(k % radial_segments) * 2 + point->edge];
+				if (center_points[point->source_index].corner_point || (point->next_point == point->prev_point) ||
+						point->removed || k < (uint32_t)radial_segments || *edge_live <= 1) {
+					point->filter = false;
+				} else {
+					REMOVE_POINT(*point)
+					(*edge_live)--;
+					point->removed = true;
+					point->filter = false;
+					points_removed = true;
+				}
+			}
+		}
+	}
 }
 
 #undef REMOVE_POINT
 
 void Curve3DMesh::_generate_triangles(LocalVector<EdgePoint> &edge_points, int radial_segments, Vector<Vector3> &points,
-	 Vector<Vector3> &normals, Vector<float> &tangents, Vector<Vector2> &uvs, Vector<Vector2> &uv2s, 
-	 Vector<int> &indices) const {
-		bool _add_uv2 = get_add_uv2();
+		Vector<Vector3> &normals, Vector<float> &tangents, Vector<Vector2> &uvs, Vector<Vector2> &uv2s,
+		Vector<int> &indices) const {
+	bool _add_uv2 = get_add_uv2();
 
-		// Write the vertices that survived through raw pointers, with every array sized once.
-		int kept = 0;
-		for (uint32_t k = 0; k < edge_points.size(); ++k) {
-			if (!edge_points[k].removed) {
-				kept++;
-			}
+	// Write the vertices that survived through raw pointers, with every array sized once.
+	int kept = 0;
+	for (uint32_t k = 0; k < edge_points.size(); ++k) {
+		if (!edge_points[k].removed) {
+			kept++;
 		}
-		points.resize(kept);
-		normals.resize(kept);
-		uvs.resize(kept);
-		tangents.resize(kept * 4);
+	}
+	points.resize(kept);
+	normals.resize(kept);
+	uvs.resize(kept);
+	tangents.resize(kept * 4);
+	if (_add_uv2) {
+		uv2s.resize(kept);
+	}
+	Vector3 *points_w = points.ptrw();
+	Vector3 *normals_w = normals.ptrw();
+	Vector2 *uvs_w = uvs.ptrw();
+	Vector2 *uv2s_w = _add_uv2 ? uv2s.ptrw() : nullptr;
+	float *tangents_w = tangents.ptrw();
+
+	int vertex = 0;
+	for (uint32_t k = 0; k < edge_points.size(); ++k) {
+		EdgePoint *point = &edge_points[k];
+		if (point->removed) {
+			continue;
+		}
+		point->source_index = vertex;
+		points_w[vertex] = point->position;
+		normals_w[vertex] = point->normal;
+		uvs_w[vertex] = point->uv;
 		if (_add_uv2) {
-			uv2s.resize(kept);
+			uv2s_w[vertex] = point->uv2;
 		}
-		Vector3 *points_w = points.ptrw();
-		Vector3 *normals_w = normals.ptrw();
-		Vector2 *uvs_w = uvs.ptrw();
-		Vector2 *uv2s_w = _add_uv2 ? uv2s.ptrw() : nullptr;
-		float *tangents_w = tangents.ptrw();
+		tangents_w[vertex * 4 + 0] = point->tangent.x;
+		tangents_w[vertex * 4 + 1] = point->tangent.y;
+		tangents_w[vertex * 4 + 2] = point->tangent.z;
+		tangents_w[vertex * 4 + 3] = 1.0;
+		vertex++;
+	}
 
-		int vertex = 0;
-		for (uint32_t k = 0; k < edge_points.size(); ++k) {
-			EdgePoint *point = &edge_points[k];
-			if (point->removed) {
+	// Each edge point starts at most one triangle on a flat or cross profile, and two on a tube.
+	indices.resize(edge_points.size() * ((profile == PROFILE_TUBE) ? 6 : 3));
+	int *indices_w = indices.ptrw();
+	int index_count = 0;
+
+	if (profile != PROFILE_TUBE) {
+		for (int j = 0; j < radial_segments; j++) {
+			const EdgePoint *point = &edge_points[j];
+			const EdgePoint *last_edge_idx[2];
+
+			int stop_index = point->next_point;
+			const EdgePoint *stop_point = &edge_points[stop_index];
+
+			// Bounded, so that a chain left with points on one edge only cannot hang.
+			int steps = 0;
+			while (stop_point->edge == point->edge && steps++ < (int)edge_points.size()) {
+				point = stop_point;
+				stop_index = point->next_point;
+				stop_point = &edge_points[stop_index];
+			}
+			if (stop_point->edge == point->edge) {
 				continue;
 			}
-			point->source_index = vertex;
-			points_w[vertex] = point->position;
-			normals_w[vertex] = point->normal;
-			uvs_w[vertex] = point->uv;
-			if (_add_uv2) {
-				uv2s_w[vertex] = point->uv2;
-			}
-			tangents_w[vertex * 4 + 0] = point->tangent.x;
-			tangents_w[vertex * 4 + 1] = point->tangent.y;
-			tangents_w[vertex * 4 + 2] = point->tangent.z;
-			tangents_w[vertex * 4 + 3] = 1.0;
-			vertex++;
-		}
 
-		// Each edge point starts at most one triangle on a flat or cross profile, and two on a tube.
-		indices.resize(edge_points.size() * ((profile == PROFILE_TUBE) ? 6 : 3));
-		int *indices_w = indices.ptrw();
-		int index_count = 0;
+			last_edge_idx[point->edge] = point;
+			last_edge_idx[stop_point->edge] = stop_point;
+			point = stop_point;
+			int point_index;
+			do {
+				point_index = point->next_point;
+				point = &edge_points[point_index];
 
-		if(profile != PROFILE_TUBE){
-			for(int j = 0; j < radial_segments; j++) {
-				const EdgePoint* point = &edge_points[j];
-				const EdgePoint* last_edge_idx[2];
-				
-				int stop_index = point->next_point;
-				const EdgePoint* stop_point = &edge_points[stop_index];
+				bool skip_face = false;
 
-				// Bounded, so that a chain left with points on one edge only cannot hang.
-				int steps = 0;
-				while(stop_point->edge == point->edge && steps++ < (int)edge_points.size()) {
-					point = stop_point;
-					stop_index = point->next_point;
-					stop_point = &edge_points[stop_index];
+				if (!last_edge_idx[0]->next_connected && !last_edge_idx[1]->next_connected) {
+					skip_face = true;
 				}
-				if (stop_point->edge == point->edge) {
+
+				if (!point->prev_connected && !last_edge_idx[1 - point->edge]->prev_connected) {
+					skip_face = true;
+				}
+
+				if (!skip_face) {
+					indices_w[index_count++] = last_edge_idx[1]->source_index;
+					indices_w[index_count++] = last_edge_idx[0]->source_index;
+					indices_w[index_count++] = point->source_index;
+				}
+
+				last_edge_idx[point->edge] = &edge_points[point_index];
+			} while (point_index != stop_index);
+		}
+	} else {
+		for (uint32_t i = 0; i < edge_points.size(); i += radial_segments) {
+			for (int j = 0; j < radial_segments; j++) {
+				int point_index = i + j;
+				const EdgePoint *point = &edge_points[point_index];
+				if (point->removed) {
 					continue;
 				}
+				EdgePoint *next_point = &edge_points[point->next_point];
+				EdgePoint *top_point = &edge_points[i + ((j + 1) % radial_segments)];
+				EdgePoint *bottom_point = &edge_points[point->next_point - j + ((j + radial_segments - 1) % radial_segments)];
 
-				last_edge_idx[point->edge] = point;
-				last_edge_idx[stop_point->edge] = stop_point;
-				point = stop_point;
-				int point_index;
-				do {
-					point_index = point->next_point;
-					point = &edge_points[point_index];
-					
-					bool skip_face = false;
+				while (top_point->removed) {
+					top_point = &edge_points[top_point->prev_point];
+				}
 
-					if(!last_edge_idx[0]->next_connected && !last_edge_idx[1]->next_connected) {
-						skip_face = true;
-					}
+				if (next_point->prev_connected || top_point->next_connected) {
+					indices_w[index_count++] = point->source_index;
+					indices_w[index_count++] = next_point->source_index;
+					indices_w[index_count++] = top_point->source_index;
+				}
 
-					if(!point->prev_connected && !last_edge_idx[1-point->edge]->prev_connected) {
-						skip_face = true;
-					}
+				while (bottom_point->removed) {
+					bottom_point = &edge_points[bottom_point->next_point];
+				}
 
-					if(!skip_face) {	
-						indices_w[index_count++] = last_edge_idx[1]->source_index;
-						indices_w[index_count++] = last_edge_idx[0]->source_index;
-						indices_w[index_count++] = point->source_index;
-					}
-
-					last_edge_idx[point->edge] = &edge_points[point_index];
-				} while(point_index != stop_index);
-			}
-		} else {
-			for(uint32_t i=0;i < edge_points.size(); i += radial_segments) {
-				for(int j=0;j < radial_segments;j++) {
-					int point_index = i + j;
-					const EdgePoint* point = &edge_points[point_index];
-					if(point->removed) {
-						continue;
-					}
-					EdgePoint* next_point = &edge_points[point->next_point];
-					EdgePoint* top_point = &edge_points[i + ((j + 1) % radial_segments)];
-					EdgePoint* bottom_point = &edge_points[point->next_point - j + ((j + radial_segments - 1) % radial_segments)];
-
-					while(top_point->removed) {
-						top_point = &edge_points[top_point->prev_point];
-					}
-
-					if(next_point->prev_connected || top_point->next_connected)
-					{
-						indices_w[index_count++] = point->source_index;
-						indices_w[index_count++] = next_point->source_index;
-						indices_w[index_count++] = top_point->source_index;
-					}
-
-					while(bottom_point->removed) {
-						bottom_point = &edge_points[bottom_point->next_point];
-					}
-
-					if(point->next_connected || bottom_point->prev_connected) 
-					{
-						indices_w[index_count++] = point->source_index;
-						indices_w[index_count++] = bottom_point->source_index;
-						indices_w[index_count++] = next_point->source_index;
-					}
+				if (point->next_connected || bottom_point->prev_connected) {
+					indices_w[index_count++] = point->source_index;
+					indices_w[index_count++] = bottom_point->source_index;
+					indices_w[index_count++] = next_point->source_index;
 				}
 			}
-
 		}
+	}
 
-		indices.resize(index_count);
+	indices.resize(index_count);
 }
 
 // The vertices and triangles _generate_edge_vertices() and _generate_triangles() make at zero width,
-// written directly. Every edge point then sits on its centre point, so the overlap filter never
+// written directly. Every edge point then sits on its center point, so the overlap filter never
 // removes one, and the linked list of edge points reduces to rings of edge_count * radial_segments
-// vertices: one ring per centre point, and a second for a corner split for flat shading.
+// vertices: one ring per center point, and a second for a corner split for flat shading.
 void Curve3DMesh::_generate_zero_width(LocalVector<CenterPoint> &center_points, float total_length, int radial_segments, float _uv2_padding,
 		Vector<Vector3> &points, Vector<Vector3> &normals, Vector<float> &tangents, Vector<Vector2> &uvs, Vector<Vector2> &uv2s, Vector<int> &indices) const {
 	const bool is_tube = (profile == PROFILE_TUBE);
@@ -5016,7 +4995,7 @@ void Curve3DMesh::_generate_mesh_profile(const LocalVector<CenterPoint> &p_cente
 	// How much each copy is stretched along the curve, for the normals and tangents.
 	const real_t along_scale = copy_length / tile_length;
 
-	// The frames at the centre points, computed exactly as the other profiles compute theirs. A closed
+	// The frames at the center points, computed exactly as the other profiles compute theirs. A closed
 	// curve gets its first frame again at the end, so the last stretch bends back into the start.
 	struct Frame {
 		Vector3 position;
@@ -5214,7 +5193,7 @@ void Curve3DMesh::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_profile_mesh_tile_length"), &Curve3DMesh::get_profile_mesh_tile_length);
 
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "curve", PROPERTY_HINT_RESOURCE_TYPE, "Curve3D"), "set_curve", "get_curve");
-	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "width", PROPERTY_HINT_RANGE, "0.0,2.0,0.001,or_greater"), "set_width", "get_width");	
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "width", PROPERTY_HINT_RANGE, "0.0,2.0,0.001,or_greater"), "set_width", "get_width");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "width_curve", PROPERTY_HINT_RESOURCE_TYPE, "Curve"), "set_width_curve", "get_width_curve");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "scale_uv_by_width"), "set_scale_uv_by_width", "is_scale_uv_by_width");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "profile", PROPERTY_HINT_ENUM, "Flat,Cross,Tube,Mesh"), "set_profile", "get_profile");
@@ -5233,7 +5212,7 @@ void Curve3DMesh::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "interleave_vertices", PROPERTY_HINT_NONE, "hint_tooltip:Interleave vertices to reduce vertex count."), "set_interleave_vertices", "is_interleave_vertices");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "filter_overlaps", PROPERTY_HINT_NONE), "set_filter_overlaps", "is_filter_overlaps");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "scale_uv_by_length"), "set_scale_uv_by_length", "is_scale_uv_by_length");
-	
+
 	BIND_ENUM_CONSTANT(TESSELATION_BAKED);
 	BIND_ENUM_CONSTANT(TESSELATION_DISABLED);
 	BIND_ENUM_CONSTANT(TESSELATION_ADAPTIVE);
@@ -5285,7 +5264,6 @@ void Curve3DMesh::_validate_property(PropertyInfo &p_property) const {
 	}
 }
 
-
 void Curve3DMesh::set_width(const float p_width) {
 	if (width != p_width) {
 		width = p_width;
@@ -5299,15 +5277,14 @@ float Curve3DMesh::get_width() const {
 
 void Curve3DMesh::set_curve(const Ref<Curve3D> &p_curve) {
 	if (curve != p_curve) {
-
 		if (curve.is_valid()) {
-			curve->disconnect_changed(callable_mp(static_cast<PrimitiveMesh*>(this), (&PrimitiveMesh::request_update)));
+			curve->disconnect_changed(callable_mp(static_cast<PrimitiveMesh *>(this), (&PrimitiveMesh::request_update)));
 		}
 
 		curve = p_curve;
 
 		if (curve.is_valid()) {
-			curve->connect_changed(callable_mp(static_cast<PrimitiveMesh*>(this), (&PrimitiveMesh::request_update)));
+			curve->connect_changed(callable_mp(static_cast<PrimitiveMesh *>(this), (&PrimitiveMesh::request_update)));
 		}
 
 		request_update();
@@ -5320,15 +5297,14 @@ Ref<Curve3D> Curve3DMesh::get_curve() const {
 
 void Curve3DMesh::set_width_curve(const Ref<Curve> &p_curve) {
 	if (width_curve != p_curve) {
-
 		if (width_curve.is_valid()) {
-			width_curve->disconnect_changed(callable_mp(static_cast<PrimitiveMesh*>(this), (&PrimitiveMesh::request_update)));
+			width_curve->disconnect_changed(callable_mp(static_cast<PrimitiveMesh *>(this), (&PrimitiveMesh::request_update)));
 		}
 
 		width_curve = p_curve;
 
 		if (width_curve.is_valid()) {
-			width_curve->connect_changed(callable_mp(static_cast<PrimitiveMesh*>(this), (&PrimitiveMesh::request_update)));
+			width_curve->connect_changed(callable_mp(static_cast<PrimitiveMesh *>(this), (&PrimitiveMesh::request_update)));
 		}
 
 		notify_property_list_changed();
@@ -5466,10 +5442,9 @@ void Curve3DMesh::set_profile(Profile p_profile) {
 	if (profile != p_profile) {
 		profile = p_profile;
 		if (profile == PROFILE_CROSS) {
-			segments = MAX(segments, 2); 
-		}
-		else if (profile == PROFILE_TUBE) {
-			segments = MAX(segments, 3); 
+			segments = MAX(segments, 2);
+		} else if (profile == PROFILE_TUBE) {
+			segments = MAX(segments, 3);
 		}
 		notify_property_list_changed();
 		request_update();
@@ -5478,13 +5453,13 @@ void Curve3DMesh::set_profile(Profile p_profile) {
 
 Curve3DMesh::Profile Curve3DMesh::get_profile() const {
 	return profile;
-}	
+}
 
 void Curve3DMesh::set_segments(int p_segments) {
 	if (profile == PROFILE_TUBE) {
-		p_segments = MAX(p_segments, 3); 
-	} else 	{
-		p_segments = MAX(p_segments, 2); 
+		p_segments = MAX(p_segments, 3);
+	} else {
+		p_segments = MAX(p_segments, 2);
 	}
 	if (segments != p_segments) {
 		segments = p_segments;
