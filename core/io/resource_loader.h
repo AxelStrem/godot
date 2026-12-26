@@ -41,8 +41,6 @@ namespace CoreBind {
 class ResourceLoader;
 }
 
-class ConditionVariable;
-
 template <int Tag>
 class SafeBinaryMutex;
 
@@ -185,10 +183,8 @@ private:
 	struct ThreadLoadTask {
 		WorkerThreadPool::TaskID task_id = 0; // Used if run on a worker thread from the pool.
 		Thread::ID thread_id = 0; // Used if running on an user thread (e.g., simple non-threaded load).
-		int thread_index = -1;
-		Thread::ID runner_id = Thread::UNASSIGNED_ID; // Tells threads outside the pool apart, which all have the index -1.
-		ConditionVariable *cond_var = nullptr; // In not in the worker pool or already awaiting, this is used as a secondary awaiting mechanism.
-		uint32_t awaiters_count = 0;
+		int runner_key = -1; // See _get_waiter_key(). The default is no thread's.
+		Thread::ID runner_id = Thread::UNASSIGNED_ID;
 		LoadToken *load_token = nullptr;
 		String local_path;
 		String type_hint;
@@ -207,7 +203,6 @@ private:
 		Vector<String> ignore_deep_parents; // With CACHE_MODE_IGNORE_DEEP, the paths of the loads this one is nested in.
 
 		bool awaited : 1; // If it's in the pool, this helps not awaiting from more than one dependent thread.
-		bool need_wait : 1;
 		bool in_progress_check : 1; // Measure against recursion cycles in progress reporting. Cycles are not expected, but can happen due to how it's currently implemented.
 		bool use_sub_threads : 1;
 		bool started_load : 1;
@@ -226,7 +221,6 @@ private:
 
 		ThreadLoadTask() :
 				awaited(false),
-				need_wait(true),
 				in_progress_check(false),
 				use_sub_threads(false),
 				started_load(false),
@@ -245,7 +239,8 @@ private:
 	friend SafeBinaryMutex<BINARY_MUTEX_TAG> &_get_res_loader_mutex();
 
 	static HashMap<String, ThreadLoadTask> thread_load_tasks;
-	static HashMap<int, ThreadLoadTask *> thread_waiting_on; // The waiting thread keeps the task alive.
+	static int _get_waiter_key();
+	static HashMap<int, ThreadLoadTask *> thread_waiting_on; // By waiter key. The waiting thread keeps the task alive.
 	static LocalVector<int> yielders;
 	struct LoadWait {
 		const ThreadLoadTask *waiter = nullptr;
