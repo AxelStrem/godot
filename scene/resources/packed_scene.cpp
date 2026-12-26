@@ -1801,14 +1801,14 @@ const SceneState::RuntimePlanSourceStateCache *SceneState::_get_runtime_plan_sou
 
 	HashMap<NodePath, int> node_path_to_idx;
 	for (int node_idx = 0; node_idx < p_source_state->nodes.size(); node_idx++) {
-		NodePath path = p_source_state->get_node_path(node_idx);
-		if (!path.is_empty()) {
+		NodePath node_path = p_source_state->get_node_path(node_idx);
+		if (!node_path.is_empty()) {
 			// A parent stored as a path starts with a period when it was read from a text scene, but not when it
 			// was written by pack(). Plan paths are compared name by name, so they all have to be in one form.
 			// get_node_path() returns a path of its own, so the stored one is not changed here.
-			path.prepend_period();
+			node_path.prepend_period();
 		}
-		cache.node_paths.write[node_idx] = path;
+		cache.node_paths.write[node_idx] = node_path;
 		cache.parent_paths.write[node_idx] = _get_runtime_plan_parent_path(cache.node_paths[node_idx]);
 		node_path_to_idx.insert(cache.node_paths[node_idx], node_idx);
 	}
