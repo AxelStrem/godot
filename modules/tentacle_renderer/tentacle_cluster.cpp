@@ -275,6 +275,14 @@ void TentacleCluster::_bind_methods() {
 	BIND_ENUM_CONSTANT(LOD_CULLED);
 }
 
+void TentacleCluster::_validate_property(PropertyInfo &p_property) const {
+	// The MultiMesh is built from the tentacles, which are not saved. One loaded from a scene, copied
+	// by duplicate() or set in the inspector would replace the one that this cluster writes to.
+	if (p_property.name == "multimesh") {
+		p_property.usage = PROPERTY_USAGE_NONE;
+	}
+}
+
 TentacleCluster::TentacleCluster() {
 	set_cast_shadows_setting(SHADOW_CASTING_SETTING_OFF);
 
