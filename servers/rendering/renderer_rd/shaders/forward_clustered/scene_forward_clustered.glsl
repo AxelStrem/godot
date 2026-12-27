@@ -1233,7 +1233,7 @@ void fragment_shader(in SceneData scene_data) {
 #ifdef NORMAL_USED
 	vec3 normal_highp = normal_interp;
 #if defined(DO_SIDE_CHECK)
-	if (!gl_FrontFacing) {
+	if (gl_FrontFacing == sc_reverse_front_face()) {
 		normal_highp = -normal_highp;
 	}
 #endif // DO_SIDE_CHECK

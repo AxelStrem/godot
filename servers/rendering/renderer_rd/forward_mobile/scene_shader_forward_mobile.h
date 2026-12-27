@@ -137,6 +137,12 @@ public:
 			uint32_t packed_2;
 
 			struct {
+				uint32_t : 31;
+				// Triangles reach the rasterizer with their winding reversed.
+				uint32_t reverse_front_face : 1;
+			};
+
+			struct {
 				// `2.0` if `true`, `1.0` if `false`.
 				uint32_t luminance_multiplier : 1;
 				uint32_t material_feedback : 1;

@@ -1074,6 +1074,8 @@ void main() {
 #define IN_SHADOW_PASS false
 #endif
 
+// The winding is reversed on screen, so gl_FrontFacing is the opposite of the side of the mesh being drawn.
+#define FLAGS_REVERSE_FRONT_FACE (1 << 0)
 #define FLAGS_NON_UNIFORM_SCALE (1 << 4)
 
 /* Varyings */
@@ -2305,7 +2307,7 @@ void main() {
 #ifdef NORMAL_USED
 	vec3 normal = normal_interp;
 #if defined(DO_SIDE_CHECK)
-	if (!gl_FrontFacing) {
+	if (gl_FrontFacing == bool(model_flags & uint(FLAGS_REVERSE_FRONT_FACE))) {
 		normal = -normal;
 	}
 #endif // DO_SIDE_CHECK

@@ -122,6 +122,12 @@ public:
 			uint32_t packed_1;
 
 			struct {
+				uint32_t : 31;
+				// Triangles reach the rasterizer with their winding reversed.
+				uint32_t reverse_front_face : 1;
+			};
+
+			struct {
 				uint32_t multimesh : 1;
 				uint32_t multimesh_format_2d : 1;
 				uint32_t multimesh_has_color : 1;

@@ -73,6 +73,12 @@ uint sc_packed_2() {
 
 #endif
 
+// True when the winding is reversed on screen, by a mirrored instance or by the view,
+// so that gl_FrontFacing is the opposite of the side of the mesh being drawn.
+bool sc_reverse_front_face() {
+	return ((sc_packed_2() >> 31) & 1U) != 0;
+}
+
 bool sc_use_light_projector() {
 	return ((sc_packed_0() >> 0) & 1U) != 0;
 }
