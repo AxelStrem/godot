@@ -116,6 +116,7 @@ private:
 	LocalVector<List<Ref<Tweener>>> tweeners;
 	LocalVector<Ref<Tween>> subtweens;
 	double total_time = 0;
+	double unused_delta = 0;
 	int current_step = -1;
 	int loops = 1;
 	int loops_done = 0;
@@ -191,6 +192,8 @@ public:
 	bool can_process(bool p_tree_paused) const;
 	Node *get_bound_node() const;
 	double get_total_time() const;
+	bool is_dead() const { return dead; }
+	double get_unused_delta() const { return unused_delta; }
 
 	Tween();
 	Tween(SceneTree *p_parent_tree);

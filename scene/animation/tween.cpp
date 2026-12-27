@@ -333,6 +333,8 @@ bool Tween::custom_step(double p_delta) {
 }
 
 bool Tween::step(double p_delta) {
+	unused_delta = p_delta;
+
 	if (dead) {
 		return false;
 	}
@@ -372,7 +374,8 @@ bool Tween::step(double p_delta) {
 		started = true;
 	}
 
-	double rem_delta = p_delta * speed_scale;
+	const double step_speed_scale = speed_scale; // May be changed by a callback during the step.
+	double rem_delta = p_delta * step_speed_scale;
 	bool step_active = false;
 	total_time += rem_delta;
 
@@ -427,6 +430,9 @@ bool Tween::step(double p_delta) {
 			}
 		}
 	}
+
+	// What is left after finishing goes to the parent Tween, which does not share this one's speed scale.
+	unused_delta = (dead && rem_delta > 0) ? rem_delta / step_speed_scale : 0;
 	in_step = false;
 	return true;
 }
@@ -918,8 +924,12 @@ bool SubtweenTweener::step(double &r_delta) {
 		return true;
 	}
 
-	if (!subtween->step(r_delta)) {
-		r_delta = elapsed_time - delay - subtween->get_total_time();
+	// The step in which the delay ends only gives the subtween what comes after the delay.
+	const bool active = subtween->step(MIN(r_delta, elapsed_time - delay));
+
+	// The step in which the subtween finishes still returns true.
+	if (!active || subtween->is_dead()) {
+		r_delta = subtween->get_unused_delta();
 		_finish();
 		return false;
 	}
