@@ -4,7 +4,7 @@
 		Draws many tentacles as one [MultiMesh].
 	</brief_description>
 	<description>
-		Draws all tentacles of one region of the world in a single draw call. Each is an instance of a straight strip, which the material's shader bends and turns to the camera. The node makes its own [member MultiMeshInstance3D.multimesh].
+		Draws all tentacles of one region of the world in a single draw call. Each is an instance of a straight strip, which the material's shader bends and turns to the camera. The node makes its own [member MultiMeshInstance3D.multimesh], which must not be replaced. Tentacles are not saved with the scene, nor copied by [method Node.duplicate].
 	</description>
 	<tutorials>
 	</tutorials>

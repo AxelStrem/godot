@@ -5,22 +5,36 @@
 /*                             GODOT ENGINE                               */
 /*                        https://godotengine.org                         */
 /**************************************************************************/
-/*  A MultiMeshInstance3D that batches GPU-simulated tentacles.           */
-/*  One shared ArrayMesh (straight strip) is instanced per tentacle.      */
-/*  Noise wiggle, billboarding, and taper happen in the vertex shader.    */
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
 /*                                                                        */
-/*  One cluster covers a ~20×20 m world region.  Add/remove is O(1)      */
-/*  GPU buffer writes (swap-remove).  LOD changes swap the shared mesh.   */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
 #pragma once
 
-#include "scene/3d/multimesh_instance_3d.h"
-#include "scene/resources/multimesh.h"
-
 #include "core/math/vector3.h"
 #include "core/templates/hash_map.h"
 #include "core/templates/vector.h"
+#include "scene/3d/multimesh_instance_3d.h"
+#include "scene/resources/multimesh.h"
 
 class ArrayMesh;
 
@@ -32,11 +46,11 @@ public:
 	// Per-level settings (segments, noise) are driven by the shared
 	// ShaderMaterial from GDScript; the C++ side only controls segment count.
 	enum LODLevel {
-		LOD_HIGH = 0,     // 96 segments (near)
-		LOD_MEDIUM = 1,   // 48 segments
-		LOD_LOW = 2,      // 16 segments
+		LOD_HIGH = 0, // 96 segments (near)
+		LOD_MEDIUM = 1, // 48 segments
+		LOD_LOW = 2, // 16 segments
 		LOD_VERY_LOW = 3, //  8 segments (straight lines)
-		LOD_CULLED = 4    // hidden entirely (distance)
+		LOD_CULLED = 4 // hidden entirely (distance)
 	};
 
 private:
@@ -45,7 +59,7 @@ private:
 
 	// Per-instance tracking: tentacle id ↔ MultiMesh instance index.
 	HashMap<int, int> _id_to_index;
-	Vector<int> _index_to_id;   // parallel to MultiMesh instances
+	Vector<int> _index_to_id; // parallel to MultiMesh instances
 
 	// Local caches — MultiMesh::set_instance_count() reallocates the GPU
 	// buffer (zeroing everything), so we must keep our own copies and
@@ -67,6 +81,7 @@ private:
 
 protected:
 	static void _bind_methods();
+	void _validate_property(PropertyInfo &p_property) const;
 
 public:
 	// ---- Tentacle management ----
