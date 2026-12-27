@@ -168,8 +168,11 @@ void SpatialIndex3D::_scan_cell(const Vector3i &p_cell, const Vector3 &p_center,
 
 void SpatialIndex3D::_find_nearest(const Vector3 &p_center, int p_k, uint32_t p_mask, real_t p_max_radius, ObjectID p_exclude, LocalVector<Hit> &r_hits) const {
 	r_hits.clear();
-	if (p_k <= 0 || entries.is_empty() || !occupied_valid || p_max_radius < 0) {
+	if (p_k <= 0 || entries.is_empty() || !occupied_valid) {
 		return;
+	}
+	if (p_max_radius < 0) {
+		p_max_radius = Math::INF; // A negative radius means no limit.
 	}
 	const Vector3 center = _project(p_center);
 	const real_t radius_sq = p_max_radius * p_max_radius;
@@ -454,8 +457,8 @@ void SpatialIndex3D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("refresh"), &SpatialIndex3D::refresh);
 
 	ClassDB::bind_method(D_METHOD("query_radius", "center", "radius", "mask", "exclude"), &SpatialIndex3D::query_radius, DEFVAL((int64_t)0xFFFFFFFF), DEFVAL(Variant()));
-	ClassDB::bind_method(D_METHOD("query_nearest", "center", "mask", "max_radius", "exclude"), &SpatialIndex3D::query_nearest, DEFVAL((int64_t)0xFFFFFFFF), DEFVAL(Math::INF), DEFVAL(Variant()));
-	ClassDB::bind_method(D_METHOD("query_k_nearest", "center", "k", "mask", "max_radius", "exclude"), &SpatialIndex3D::query_k_nearest, DEFVAL((int64_t)0xFFFFFFFF), DEFVAL(Math::INF), DEFVAL(Variant()));
+	ClassDB::bind_method(D_METHOD("query_nearest", "center", "mask", "max_radius", "exclude"), &SpatialIndex3D::query_nearest, DEFVAL((int64_t)0xFFFFFFFF), DEFVAL(-1.0), DEFVAL(Variant()));
+	ClassDB::bind_method(D_METHOD("query_k_nearest", "center", "k", "mask", "max_radius", "exclude"), &SpatialIndex3D::query_k_nearest, DEFVAL((int64_t)0xFFFFFFFF), DEFVAL(-1.0), DEFVAL(Variant()));
 
 	ADD_PROPERTY(PropertyInfo(Variant::VECTOR3, "cell_size", PROPERTY_HINT_NONE, "suffix:m"), "set_cell_size", "get_cell_size");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "auto_refresh"), "set_auto_refresh", "is_auto_refresh");

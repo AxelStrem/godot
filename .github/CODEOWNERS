@@ -196,6 +196,7 @@
 /modules/navigation_2d/editor/                @godotengine/navigation @godotengine/editor
 /modules/navigation_3d/                       @godotengine/navigation
 /modules/navigation_3d/editor/                @godotengine/navigation @godotengine/editor
+/modules/spatial_index/                       @godotengine/core
 /modules/noise/                               @godotengine/core
 /modules/noise/doc_classes/                   @godotengine/core @godotengine/documentation
 /modules/noise/editor/                        @godotengine/core @godotengine/editor
