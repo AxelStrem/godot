@@ -263,6 +263,9 @@
 
 ## Rendering
 /modules/closed_mesh/                         @godotengine/rendering
+/modules/closed_mesh/**/*.py                  @godotengine/rendering @godotengine/buildsystem
+/modules/closed_mesh/**/SCsub                 @godotengine/rendering @godotengine/buildsystem
+/modules/closed_mesh/doc_classes/             @godotengine/rendering @godotengine/documentation
 /modules/glslang/                             @godotengine/rendering
 /modules/glslang/**/*.py                      @godotengine/rendering @godotengine/buildsystem
 /modules/glslang/**/SCsub                     @godotengine/rendering @godotengine/buildsystem
@@ -378,13 +381,15 @@
 /modules/navigation_3d/**/SCsub               @godotengine/navigation @godotengine/buildsystem
 /modules/navigation_3d/editor/                @godotengine/navigation @godotengine/editor
 /modules/spatial_index/                       @godotengine/core
+/modules/spatial_index/**/*.py                @godotengine/core @godotengine/buildsystem
+/modules/spatial_index/**/SCsub               @godotengine/core @godotengine/buildsystem
+/modules/spatial_index/doc_classes/           @godotengine/core @godotengine/documentation
 /modules/noise/                               @godotengine/core
 /modules/noise/**/*.py                        @godotengine/core @godotengine/buildsystem
 /modules/noise/**/SCsub                       @godotengine/core @godotengine/buildsystem
 /modules/noise/doc_classes/                   @godotengine/core @godotengine/documentation
 /modules/noise/editor/                        @godotengine/core @godotengine/editor
 /modules/noise/tests/                         @godotengine/core @godotengine/tests
-/modules/spore/                               @godotengine/core
 /modules/objectdb_profiler/                   @godotengine/debugger
 /modules/objectdb_profiler/**/*.py            @godotengine/debugger @godotengine/buildsystem
 /modules/objectdb_profiler/**/SCsub           @godotengine/debugger @godotengine/buildsystem
@@ -408,7 +413,6 @@
 /modules/zip/**/SCsub                         @godotengine/core @godotengine/buildsystem
 /modules/zip/doc_classes/                     @godotengine/core @godotengine/documentation
 /modules/zip/tests/                           @godotengine/core @godotengine/tests
-/modules/wfc/                                 @godotengine/core
 
 # Platform
 
