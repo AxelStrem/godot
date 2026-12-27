@@ -4057,7 +4057,12 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 				}
 			}
 
-			material_storage->shaders.scene_shader.version_set_uniform(SceneShaderGLES3::MODEL_FLAGS, inst->flags_cache, shader->version, instance_variant, spec_constants);
+			// The view decides this together with the instance, so it can't be kept in the cached flags.
+			uint32_t model_flags = inst->flags_cache;
+			if (inst->mirror != p_params->reverse_cull) {
+				model_flags |= INSTANCE_DATA_FLAG_REVERSE_FRONT_FACE;
+			}
+			material_storage->shaders.scene_shader.version_set_uniform(SceneShaderGLES3::MODEL_FLAGS, model_flags, shader->version, instance_variant, spec_constants);
 			material_storage->shaders.scene_shader.version_set_uniform(SceneShaderGLES3::INSTANCE_OFFSET, uint32_t(inst->shader_uniforms_offset), shader->version, instance_variant, spec_constants);
 
 			if (p_pass_mode == PASS_MODE_MATERIAL) {
