@@ -247,6 +247,13 @@
 				Returns [code]true[/code] if this node can automatically translate messages depending on the current locale. See [member auto_translate_mode], [method atr], and [method atr_n].
 			</description>
 		</method>
+		<method name="can_expose_node_to_owner" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="node" type="Node" />
+			<description>
+				Returns [code]true[/code] if [param node] is a descendant of this node that [method set_exposed_node_to_owner] can expose.
+			</description>
+		</method>
 		<method name="can_process" qualifiers="const">
 			<return type="bool" />
 			<description>
@@ -257,6 +264,29 @@
 				- If set to [constant PROCESS_MODE_DISABLED], always returns [code]false[/code];
 				- If set to [constant PROCESS_MODE_INHERIT], use the parent node's [member process_mode] to determine the result.
 				If the node is not inside the tree, returns [code]false[/code] no matter the value of [member process_mode].
+			</description>
+		</method>
+		<method name="create_tweak">
+			<return type="Tweak" />
+			<param index="0" name="object" type="Object" />
+			<param index="1" name="property_path" type="StringName" />
+			<param index="2" name="value" type="Variant" />
+			<param index="3" name="action" type="int" enum="Tweak.ActionType" default="0" />
+			<param index="4" name="priority" type="int" default="0" />
+			<description>
+				Creates a [Tweak] that changes the property [param property_path] of [param object] by [param value] for as long as the returned object is kept. Tweaks of the same property are applied in order of [param priority], lowest first.
+			</description>
+		</method>
+		<method name="create_tweak_dynamic">
+			<return type="Tweak" />
+			<param index="0" name="object" type="Object" />
+			<param index="1" name="property_path" type="StringName" />
+			<param index="2" name="source_object" type="Object" />
+			<param index="3" name="source_property" type="StringName" />
+			<param index="4" name="action" type="int" enum="Tweak.ActionType" default="0" />
+			<param index="5" name="priority" type="int" default="0" />
+			<description>
+				Creates a [Tweak] as [method create_tweak] does, but takes its value from the property [param source_property] of [param source_object], and follows it when it changes.
 			</description>
 		</method>
 		<method name="create_tween">
@@ -635,6 +665,19 @@
 				Returns [code]true[/code] if [param node] has editable children enabled relative to this node. This method is intended to be used in editor plugins and tools. See also [method set_editable_instance].
 			</description>
 		</method>
+		<method name="is_exposed_node_to_owner" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="node" type="Node" />
+			<description>
+				Returns [code]true[/code] if [param node], a descendant of this node, is exposed by the scene this node is the root of.
+			</description>
+		</method>
+		<method name="is_exposed_to_owner" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if this node is exposed to the scenes that instantiate the one it belongs to. See [method set_exposed_to_owner].
+			</description>
+		</method>
 		<method name="is_greater_than" qualifiers="const">
 			<return type="bool" />
 			<param index="0" name="node" type="Node" />
@@ -931,6 +974,21 @@
 			<param index="1" name="is_editable" type="bool" />
 			<description>
 				Set to [code]true[/code] to allow all nodes owned by [param node] to be available, and editable, in the Scene dock, even if their [member owner] is not the scene root. This method is intended to be used in editor plugins and tools, but it also works in release builds. See also [method is_editable_instance].
+			</description>
+		</method>
+		<method name="set_exposed_node_to_owner">
+			<return type="void" />
+			<param index="0" name="node" type="Node" />
+			<param index="1" name="exposed" type="bool" />
+			<description>
+				Exposes [param node], a descendant of this node, to the scenes that instantiate the one this node is the root of, or hides it again.
+			</description>
+		</method>
+		<method name="set_exposed_to_owner">
+			<return type="void" />
+			<param index="0" name="exposed" type="bool" />
+			<description>
+				If [param exposed] is [code]true[/code], a scene that instantiates the one this node belongs to can see and change this node, without making all children of the instance editable.
 			</description>
 		</method>
 		<method name="set_multiplayer_authority">

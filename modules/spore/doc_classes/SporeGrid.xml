@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="SporeGrid" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A spatial index of spores.
+	</brief_description>
+	<description>
+		Sorts spores into cells by position and radius, to find those near a point quickly. It is filled from C++ only.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_spore_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of spores in the grid.
+			</description>
+		</method>
+	</methods>
+</class>

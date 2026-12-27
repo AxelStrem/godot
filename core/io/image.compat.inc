@@ -63,12 +63,17 @@ Error Image::_save_exr_bind_compat_117800(const String &p_path, bool p_grayscale
 	return save_exr(p_path, p_grayscale);
 }
 
+void Image::_bump_map_to_normal_map_bind_compat_no_format(float p_bump_scale) {
+	bump_map_to_normal_map(p_bump_scale);
+}
+
 void Image::_bind_compatibility_methods() {
 	ClassDB::bind_compatibility_method(D_METHOD("compress", "mode", "source", "astc_format"), &Image::_compress_bind_compat_115003, DEFVAL(COMPRESS_SOURCE_GENERIC), DEFVAL(ASTC_FORMAT_4x4));
 	ClassDB::bind_compatibility_method(D_METHOD("compress_from_channels", "mode", "channels", "astc_format"), &Image::_compress_from_channels_bind_compat_115003, DEFVAL(ASTC_FORMAT_4x4));
 	ClassDB::bind_compatibility_method(D_METHOD("generate_mipmaps", "renormalize"), &Image::_generate_mipmaps_bind_compat_104289, DEFVAL(false));
 	ClassDB::bind_compatibility_method(D_METHOD("save_exr", "path", "grayscale"), &Image::_save_exr_bind_compat_117800, DEFVAL(false));
 	ClassDB::bind_compatibility_method(D_METHOD("save_exr_to_buffer", "grayscale"), &Image::_save_exr_to_buffer_bind_compat_117800, DEFVAL(false));
+	ClassDB::bind_compatibility_method(D_METHOD("bump_map_to_normal_map", "bump_scale"), &Image::_bump_map_to_normal_map_bind_compat_no_format, DEFVAL(1.0));
 }
 
 #endif // DISABLE_DEPRECATED

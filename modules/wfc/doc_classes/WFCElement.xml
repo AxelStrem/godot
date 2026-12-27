@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="WFCElement" inherits="Node3D" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A place a [WFCSolver] fills with one of several options.
+	</brief_description>
+	<description>
+		Marks a place in a level. A [WFCSolver] connects it to the elements around it, selects one of its [member options] so that all sides fit, and creates the scene of that option as a child.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="_post_materialize" qualifiers="virtual">
+			<return type="void" />
+			<description>
+				Called after the scenes of all elements of the solver were created, if this element has a selected option.
+			</description>
+		</method>
+		<method name="apply_selected_option">
+			<return type="bool" />
+			<param index="0" name="option" type="StringName" />
+			<description>
+				Selects [param option] if it is among the [member options]. Returns [code]false[/code] if it is not.
+			</description>
+		</method>
+		<method name="clear_materialized">
+			<return type="void" />
+			<description>
+				Removes the nodes [method materialize] created.
+			</description>
+		</method>
+		<method name="get_connected_neighbor" qualifiers="const">
+			<return type="WFCElement" />
+			<param index="0" name="side_name" type="StringName" />
+			<description>
+				Returns the element connected to the side [param side_name], or [code]null[/code].
+			</description>
+		</method>
+		<method name="get_enabled_options" qualifiers="const">
+			<return type="PackedStringArray" />
+			<description>
+				Returns the names of the options that are enabled.
+			</description>
+		</method>
+		<method name="get_resolved_data" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Returns the data a [WFCGraphProcessor] left for this element, with the rotation the solver selected as [code]wfc_rotation_step[/code] and [code]wfc_rotation_degrees[/code].
+			</description>
+		</method>
+		<method name="get_selected_option" qualifiers="const">
+			<return type="StringName" />
+			<description>
+				Returns the selected option, or an empty name if there is none.
+			</description>
+		</method>
+		<method name="has_connected_neighbor" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="side_name" type="StringName" />
+			<description>
+				Returns [code]true[/code] if an element is connected to the side [param side_name].
+			</description>
+		</method>
+		<method name="materialize">
+			<return type="void" />
+			<description>
+				Creates the scene of the selected option as a child, in place of the one created before.
+			</description>
+		</method>
+		<method name="post_materialize">
+			<return type="void" />
+			<description>
+				Calls [method _post_materialize].
+			</description>
+		</method>
+		<method name="set_enabled_options">
+			<return type="void" />
+			<param index="0" name="enabled_options" type="PackedStringArray" />
+			<description>
+				Enables the options named in [param enabled_options] and disables all others.
+			</description>
+		</method>
+		<method name="set_resolved_data">
+			<return type="void" />
+			<param index="0" name="resolved_data" type="Dictionary" />
+			<description>
+				Sets the data returned by [method get_resolved_data].
+			</description>
+		</method>
+		<method name="set_selected_option">
+			<return type="void" />
+			<param index="0" name="selected_option" type="StringName" />
+			<description>
+				Selects an option without checking whether it exists. See [method apply_selected_option].
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="defer_collapse" type="bool" setter="set_defer_collapse" getter="is_defer_collapse_enabled" default="false">
+			If [code]true[/code], the solver does not select an option, and only disables those that no longer fit.
+		</member>
+		<member name="neighbor_points" type="WFCNeighbor[]" setter="set_neighbor_points" getter="get_neighbor_points" default="[]">
+			Where the neighbors of this element are expected.
+		</member>
+		<member name="options" type="WFCParam[]" setter="set_options" getter="get_options" default="[]">
+			The options this element can be filled with.
+		</member>
+		<member name="resolve_priority" type="int" setter="set_resolve_priority" getter="get_resolve_priority" default="0">
+			Elements with a higher priority are decided first.
+		</member>
+		<member name="type" type="StringName" setter="set_type" getter="get_type" default="&amp;&quot;&quot;">
+			The type of the element, which is a key of [member WFCCatalog.rules].
+		</member>
+	</members>
+</class>

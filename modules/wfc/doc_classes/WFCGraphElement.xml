@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="WFCGraphElement" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		An element of a [WFCGraph].
+	</brief_description>
+	<description>
+		Stands for one [WFCElement] while a [WFCSolver] works.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="disable_option">
+			<return type="void" />
+			<param index="0" name="option" type="StringName" />
+			<description>
+				Removes [param option] from the [member allowed_options].
+			</description>
+		</method>
+		<method name="get_global_transform" qualifiers="const">
+			<return type="Transform3D" />
+			<description>
+				Returns the global transform of the [WFCElement].
+			</description>
+		</method>
+		<method name="get_id" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the ID of the element, which is the instance ID of the [WFCElement].
+			</description>
+		</method>
+		<method name="get_neighbor_id" qualifiers="const">
+			<return type="int" />
+			<param index="0" name="side_name" type="StringName" />
+			<description>
+				Returns the ID of the element connected to the side [param side_name].
+			</description>
+		</method>
+		<method name="get_neighbors" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Returns the IDs of the connected elements by the name of the side.
+			</description>
+		</method>
+		<method name="get_type" qualifiers="const">
+			<return type="StringName" />
+			<description>
+				Returns the type of the element.
+			</description>
+		</method>
+		<method name="has_neighbor" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="side_name" type="StringName" />
+			<description>
+				Returns [code]true[/code] if an element is connected to the side [param side_name].
+			</description>
+		</method>
+		<method name="has_option" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="option" type="StringName" />
+			<description>
+				Returns [code]true[/code] if [param option] is among the [member allowed_options].
+			</description>
+		</method>
+		<method name="keep_only_options">
+			<return type="void" />
+			<param index="0" name="options" type="PackedStringArray" />
+			<description>
+				Removes all options from the [member allowed_options] but those in [param options].
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="allowed_options" type="PackedStringArray" setter="set_allowed_options" getter="get_allowed_options" default="PackedStringArray()">
+			The options still possible. When only one is left, it becomes the [member selected_option].
+		</member>
+		<member name="defer_collapse" type="bool" setter="set_defer_collapse" getter="is_defer_collapse_enabled" default="false">
+			See [member WFCElement.defer_collapse].
+		</member>
+		<member name="resolve_priority" type="int" setter="set_resolve_priority" getter="get_resolve_priority" default="0">
+			See [member WFCElement.resolve_priority].
+		</member>
+		<member name="resolved_data" type="Dictionary" setter="set_resolved_data" getter="get_resolved_data" default="{}">
+			Data to keep for the [WFCElement], which returns it from [method WFCElement.get_resolved_data].
+		</member>
+		<member name="selected_option" type="StringName" setter="set_selected_option" getter="get_selected_option" default="&amp;&quot;&quot;">
+			The selected option. Setting it removes all others from the [member allowed_options].
+		</member>
+	</members>
+</class>

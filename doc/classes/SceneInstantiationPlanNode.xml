@@ -1,0 +1,156 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="SceneInstantiationPlanNode" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A node a [PackedScene] is about to create.
+	</brief_description>
+	<description>
+		Passed to [code]_customize_scene_instantiation(plan_node)[/code] of a node's script, to change the nodes below it before they are created. This costs less than creating them and changing them afterwards.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="clear_property_override">
+			<return type="void" />
+			<param index="0" name="name" type="StringName" />
+			<description>
+				Gives the property [param name] back the value it has in the scene the node comes from.
+			</description>
+		</method>
+		<method name="duplicate">
+			<return type="Array" />
+			<param index="0" name="additional_count" type="int" />
+			<description>
+				Adds [param additional_count] copies of this node and its children after it, and returns them. The root of the plan cannot be duplicated.
+			</description>
+		</method>
+		<method name="extract_scene" qualifiers="const">
+			<return type="PackedScene" />
+			<description>
+				Returns this node and its children as a [PackedScene] of their own.
+			</description>
+		</method>
+		<method name="flatten_into_parent">
+			<return type="void" />
+			<description>
+				Removes this node and puts its children in its place. The root of the plan cannot be flattened.
+			</description>
+		</method>
+		<method name="get_child" qualifiers="const">
+			<return type="SceneInstantiationPlanNode" />
+			<param index="0" name="index" type="int" />
+			<description>
+				Returns the child at [param index].
+			</description>
+		</method>
+		<method name="get_child_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of children.
+			</description>
+		</method>
+		<method name="get_children" qualifiers="const">
+			<return type="Array" />
+			<description>
+				Returns all children.
+			</description>
+		</method>
+		<method name="get_name" qualifiers="const">
+			<return type="StringName" />
+			<description>
+				Returns the name the node will have.
+			</description>
+		</method>
+		<method name="get_origin" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns where the node comes from, as one of the [enum Origin] constants.
+			</description>
+		</method>
+		<method name="get_parent" qualifiers="const">
+			<return type="SceneInstantiationPlanNode" />
+			<description>
+				Returns the parent of this node in the plan.
+			</description>
+		</method>
+		<method name="get_plan_id" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the ID of this node in the plan.
+			</description>
+		</method>
+		<method name="get_property" qualifiers="const">
+			<return type="Variant" />
+			<param index="0" name="name" type="StringName" />
+			<param index="1" name="default_value" type="Variant" default="null" />
+			<description>
+				Returns the value the property [param name] will be given, or [param default_value] if the plan does not set it.
+			</description>
+		</method>
+		<method name="get_source_path" qualifiers="const">
+			<return type="NodePath" />
+			<description>
+				Returns the path of the node in the scene it comes from.
+			</description>
+		</method>
+		<method name="get_source_scene_path" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the file path of the scene the node comes from.
+			</description>
+		</method>
+		<method name="get_type" qualifiers="const">
+			<return type="StringName" />
+			<description>
+				Returns the class of the node.
+			</description>
+		</method>
+		<method name="has_property" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="name" type="StringName" />
+			<description>
+				Returns [code]true[/code] if the plan sets the property [param name].
+			</description>
+		</method>
+		<method name="is_instance_root" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if the node is the root of an instantiated scene.
+			</description>
+		</method>
+		<method name="prune">
+			<return type="void" />
+			<description>
+				Removes this node and its children from the plan, so that they are never created. The root of the plan cannot be pruned.
+			</description>
+		</method>
+		<method name="set_name">
+			<return type="void" />
+			<param index="0" name="name" type="StringName" />
+			<description>
+				Sets the name the node will have.
+			</description>
+		</method>
+		<method name="set_property">
+			<return type="void" />
+			<param index="0" name="name" type="StringName" />
+			<param index="1" name="value" type="Variant" />
+			<description>
+				Sets the value the property [param name] will be given.
+			</description>
+		</method>
+	</methods>
+	<constants>
+		<constant name="ORIGIN_LOCAL" value="0" enum="Origin">
+			The node belongs to the scene being instantiated.
+		</constant>
+		<constant name="ORIGIN_NESTED_SCENE" value="1" enum="Origin">
+			The node comes from a scene inside the one being instantiated.
+		</constant>
+		<constant name="ORIGIN_OWNER_ADDED" value="2" enum="Origin">
+			The node was added to an instantiated scene by the scene that holds it.
+		</constant>
+		<constant name="ORIGIN_DUPLICATED" value="3" enum="Origin">
+			The node was made by [method duplicate].
+		</constant>
+	</constants>
+</class>

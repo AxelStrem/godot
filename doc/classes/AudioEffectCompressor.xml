@@ -38,5 +38,17 @@
 		<member name="threshold" type="float" setter="set_threshold" getter="get_threshold" default="0.0">
 			The volume level above which compression is applied to the audio, in dB. Value can range from -60 to 0.
 		</member>
+		<member name="upward_attack_us" type="float" setter="set_upward_attack_us" getter="get_upward_attack_us" default="5000.0">
+			How quickly the boost grows when the signal falls below [member upward_threshold_db], in microseconds.
+		</member>
+		<member name="upward_ratio" type="float" setter="set_upward_ratio" getter="get_upward_ratio" default="1.0">
+			How strongly audio below [member upward_threshold_db] is raised toward it. At [code]1.0[/code], upward compression is off.
+		</member>
+		<member name="upward_release_ms" type="float" setter="set_upward_release_ms" getter="get_upward_release_ms" default="300.0">
+			How quickly the boost fades when the signal rises again, in milliseconds.
+		</member>
+		<member name="upward_threshold_db" type="float" setter="set_upward_threshold_db" getter="get_upward_threshold_db" default="-200.0">
+			The level below which the audio is made louder, in decibels. Values of [code]-100.0[/code] and lower turn upward compression off.
+		</member>
 	</members>
 </class>

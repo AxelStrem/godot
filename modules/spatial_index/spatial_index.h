@@ -110,8 +110,8 @@ public:
 	void refresh();
 
 	TypedArray<Node3D> query_radius(const Vector3 &p_center, real_t p_radius, int64_t p_mask = 0xFFFFFFFF, Node3D *p_exclude = nullptr) const;
-	Node3D *query_nearest(const Vector3 &p_center, int64_t p_mask = 0xFFFFFFFF, real_t p_max_radius = Math::INF, Node3D *p_exclude = nullptr) const;
-	TypedArray<Node3D> query_k_nearest(const Vector3 &p_center, int p_k, int64_t p_mask = 0xFFFFFFFF, real_t p_max_radius = Math::INF, Node3D *p_exclude = nullptr) const;
+	Node3D *query_nearest(const Vector3 &p_center, int64_t p_mask = 0xFFFFFFFF, real_t p_max_radius = -1.0, Node3D *p_exclude = nullptr) const;
+	TypedArray<Node3D> query_k_nearest(const Vector3 &p_center, int p_k, int64_t p_mask = 0xFFFFFFFF, real_t p_max_radius = -1.0, Node3D *p_exclude = nullptr) const;
 
 	SpatialIndex3D();
 };

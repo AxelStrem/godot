@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="WFCCatalog" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Rules for a [WFCSolver].
+	</brief_description>
+	<description>
+		Holds which options an element of each type has, and which connection each option offers on each side.
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="rules" type="Dictionary" setter="set_rules" getter="get_rules" default="{}">
+			The rules, as a [Dictionary] of element types. Each holds a [Dictionary] of sides, and each side an [Array] of [code][option, connections][/code] pairs. The key [code]@connection_pairs[/code] lists which connections fit each other, and [code]@rotation_sides[/code] within a type names the sides that follow each other when it is rotated.
+		</member>
+	</members>
+</class>

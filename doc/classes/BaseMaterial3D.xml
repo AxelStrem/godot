@@ -136,6 +136,12 @@
 			Controls how the object faces the camera.
 			[b]Note:[/b] Billboard mode is not suitable for VR because the left-right vector of the camera is not horizontal when the screen is attached to your head instead of on the table. See [url=https://github.com/godotengine/godot/issues/41567]GitHub issue #41567[/url] for details.
 		</member>
+		<member name="billboard_uv" type="bool" setter="set_flag" getter="get_flag" default="false">
+			If [code]true[/code], each vertex is moved sideways by the Y component of its UV, across its tangent and toward the camera's view, so that a strip of triangles along a line always shows its full width. See [member billboard_width].
+		</member>
+		<member name="billboard_width" type="float" setter="set_billboard_width" getter="get_billboard_width" default="1.0">
+			The width of the strip, when [member billboard_uv] is [code]true[/code].
+		</member>
 		<member name="blend_mode" type="int" setter="set_blend_mode" getter="get_blend_mode" enum="BaseMaterial3D.BlendMode" default="0">
 			The material's blend mode.
 			[b]Note:[/b] Values other than [code]Mix[/code] force the object into the transparent pipeline.
@@ -785,7 +791,10 @@
 		<constant name="FLAG_USE_FOV_OVERRIDE" value="24" enum="Flags">
 			Enables using [member fov_override].
 		</constant>
-		<constant name="FLAG_MAX" value="25" enum="Flags">
+		<constant name="FLAG_BILLBOARD_UV" value="25" enum="Flags">
+			Moves each vertex sideways by the Y component of its UV. See [member billboard_uv].
+		</constant>
+		<constant name="FLAG_MAX" value="26" enum="Flags">
 			Represents the size of the [enum Flags] enum.
 		</constant>
 		<constant name="DIFFUSE_BURLEY" value="0" enum="DiffuseMode">

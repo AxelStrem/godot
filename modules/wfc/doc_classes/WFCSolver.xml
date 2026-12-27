@@ -1,0 +1,134 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="WFCSolver" inherits="Node" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Fills [WFCElement]s so that all of them fit together.
+	</brief_description>
+	<description>
+		Builds a level with the wave function collapse algorithm. The solver connects the elements that are next to each other, then selects one option after the other, each time removing those that no longer fit from the elements around it. If no solution is found, [method get_last_error] says why.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="add_branch">
+			<return type="void" />
+			<param index="0" name="root" type="Node" />
+			<description>
+				Adds all elements in the branch of [param root].
+			</description>
+		</method>
+		<method name="add_element">
+			<return type="void" />
+			<param index="0" name="element" type="WFCElement" />
+			<description>
+				Adds an element. If none is added, the elements among the children of the solver are used.
+			</description>
+		</method>
+		<method name="cleanup">
+			<return type="void" />
+			<description>
+				Forgets all elements, and ends a solve that is still running.
+			</description>
+		</method>
+		<method name="connect_neighbors">
+			<return type="int" />
+			<description>
+				Connects the elements without selecting options. Returns the number of connections.
+			</description>
+		</method>
+		<method name="get_last_error" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns why the last solve failed, or an empty string if it did not.
+			</description>
+		</method>
+		<method name="get_last_resolved_elements" qualifiers="const">
+			<return type="WFCElement[]" />
+			<description>
+				Returns the elements of the last successful solve.
+			</description>
+		</method>
+		<method name="is_solving" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] while a solve runs in a thread.
+			</description>
+		</method>
+		<method name="materialize">
+			<return type="void" />
+			<description>
+				Creates the scene of the selected option in every element.
+			</description>
+		</method>
+		<method name="reset">
+			<return type="void" />
+			<description>
+				Forgets all elements and the last error.
+			</description>
+		</method>
+		<method name="resolve">
+			<return type="bool" />
+			<description>
+				Does the same as [method resolve_sync], but fails while a solve runs in a thread.
+			</description>
+		</method>
+		<method name="resolve_async">
+			<return type="int" enum="Error" />
+			<description>
+				Selects the options in a thread. Emits [signal solve_completed] when done.
+			</description>
+		</method>
+		<method name="resolve_branch_async">
+			<return type="int" enum="Error" />
+			<param index="0" name="root" type="Node3D" />
+			<param index="1" name="root_global_transform" type="Transform3D" />
+			<description>
+				Does the same as [method resolve_async] for the elements in the branch of [param root], as if it were placed at [param root_global_transform]. The branch does not have to be in the scene tree.
+			</description>
+		</method>
+		<method name="resolve_branch_sync">
+			<return type="bool" />
+			<param index="0" name="root" type="Node3D" />
+			<param index="1" name="root_global_transform" type="Transform3D" />
+			<description>
+				Does the same as [method resolve_sync] for the elements in the branch of [param root], as if it were placed at [param root_global_transform]. The branch does not have to be in the scene tree.
+			</description>
+		</method>
+		<method name="resolve_sync">
+			<return type="bool" />
+			<description>
+				Selects an option for every element. Returns [code]true[/code] on success.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="auto_materialize" type="bool" setter="set_auto_materialize" getter="is_auto_materialize_enabled" default="false">
+			If [code]true[/code], [method materialize] is called after a successful solve.
+		</member>
+		<member name="catalog_set" type="WFCCatalogSet" setter="set_catalog_set" getter="get_catalog_set">
+			The rules to solve by.
+		</member>
+		<member name="cell_size" type="float" setter="set_cell_size" getter="get_cell_size" default="4.0">
+			The size of the cells neighbors are searched in. An element farther than about three cells away is not found.
+		</member>
+		<member name="graph_processor" type="WFCGraphProcessor" setter="set_graph_processor" getter="get_graph_processor">
+			Changes the elements before and after the solve.
+		</member>
+		<member name="seed" type="int" setter="set_seed" getter="get_seed" default="0">
+			The seed for the random selection. The same seed gives the same result.
+		</member>
+	</members>
+	<signals>
+		<signal name="solve_completed">
+			<param index="0" name="success" type="bool" />
+			<param index="1" name="error" type="String" />
+			<description>
+				Emitted when a solve is done. If [param success] is [code]false[/code], [param error] says why.
+			</description>
+		</signal>
+		<signal name="solve_started">
+			<description>
+				Emitted when a solve begins.
+			</description>
+		</signal>
+	</signals>
+</class>

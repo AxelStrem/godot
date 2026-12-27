@@ -292,6 +292,7 @@ protected:
 	Vector<uint8_t> _save_exr_to_buffer_bind_compat_117800(bool p_grayscale = false) const;
 	Error _save_exr_bind_compat_117800(const String &p_path, bool p_grayscale = false) const;
 	Error _generate_mipmaps_bind_compat_104289(bool p_renormalize);
+	void _bump_map_to_normal_map_bind_compat_no_format(float p_bump_scale);
 
 	static void _bind_compatibility_methods();
 #endif

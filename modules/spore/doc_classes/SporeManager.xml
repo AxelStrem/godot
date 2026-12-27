@@ -1,0 +1,535 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="SporeManager" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Simulates spores that spread through chambers.
+	</brief_description>
+	<description>
+		Keeps the spores, makes them grow, mature and shrink, and spreads them over a graph of cells. A sweep moves through the cells in order of their depth, which is their distance from the start, and says which are to be spawned next. Wards block cells and hold back the spores near them.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="add_cell">
+			<return type="void" />
+			<param index="0" name="grid_key" type="Vector3i" />
+			<param index="1" name="world_pos" type="Vector3" />
+			<param index="2" name="chamber_id" type="int" />
+			<description>
+				Adds a cell to the graph. If there is one at [param grid_key] already, its chamber is updated.
+			</description>
+		</method>
+		<method name="add_cells">
+			<return type="void" />
+			<param index="0" name="grid_keys" type="Vector3i[]" />
+			<param index="1" name="world_positions" type="PackedVector3Array" />
+			<param index="2" name="chamber_id" type="int" />
+			<description>
+				Adds several cells at once, as [method add_cell] does for one.
+			</description>
+		</method>
+		<method name="add_spore">
+			<return type="int" />
+			<param index="0" name="position" type="Vector3" />
+			<param index="1" name="profile" type="int" default="0" />
+			<param index="2" name="chamber_id" type="int" default="-1" />
+			<param index="3" name="spawn_depth" type="float" default="-1.0" />
+			<description>
+				Adds a spore and returns its ID. It begins to age at the next [method update].
+			</description>
+		</method>
+		<method name="add_spore_with_time">
+			<return type="int" />
+			<param index="0" name="position" type="Vector3" />
+			<param index="1" name="profile" type="int" />
+			<param index="2" name="chamber_id" type="int" />
+			<param index="3" name="spawn_depth" type="float" />
+			<param index="4" name="spawn_time" type="float" />
+			<description>
+				Adds a spore as [method add_spore] does, but one that was spawned at [param spawn_time].
+			</description>
+		</method>
+		<method name="advance_sweeps">
+			<return type="Dictionary" />
+			<param index="0" name="delta" type="float" />
+			<description>
+				Moves the sweep on by [param delta] seconds. Returns the keys of the cells it reached, as an array for each chamber ID.
+			</description>
+		</method>
+		<method name="ensure_depths_computed">
+			<return type="void" />
+			<description>
+				Requests that the depths of new cells be computed by the next [method advance_sweeps].
+			</description>
+		</method>
+		<method name="get_active_spore_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of spores in [constant STATE_ACTIVE].
+			</description>
+		</method>
+		<method name="get_all_spore_positions" qualifiers="const">
+			<return type="PackedVector3Array" />
+			<description>
+				Returns the positions of all living spores.
+			</description>
+		</method>
+		<method name="get_bfs_neighbor_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns how many neighbors of a cell are checked when depths are computed.
+			</description>
+		</method>
+		<method name="get_cell_chamber" qualifiers="const">
+			<return type="int" />
+			<param index="0" name="grid_key" type="Vector3i" />
+			<description>
+				Returns the chamber of a cell, or [code]-1[/code] if there is no such cell.
+			</description>
+		</method>
+		<method name="get_cell_depth" qualifiers="const">
+			<return type="int" />
+			<param index="0" name="grid_key" type="Vector3i" />
+			<description>
+				Returns the depth of a cell, or [code]-1[/code] if it is not known yet or there is no such cell.
+			</description>
+		</method>
+		<method name="get_chamber_speed" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="chamber_id" type="int" />
+			<description>
+				Returns the speed of the sweep in a chamber. See [method set_chamber_speed].
+			</description>
+		</method>
+		<method name="get_spore_ages_for_chamber" qualifiers="const">
+			<return type="PackedFloat32Array" />
+			<param index="0" name="chamber_id" type="int" />
+			<description>
+				Returns the age and the radius of each spore of the chamber [param chamber_id], one after the other.
+			</description>
+		</method>
+		<method name="get_spore_buffer_for_chamber" qualifiers="const">
+			<return type="PackedFloat32Array" />
+			<param index="0" name="chamber_id" type="int" />
+			<description>
+				Returns the spores of the chamber [param chamber_id] as 16 numbers each, a transform and a color that holds the age and the radius, as [member MultiMesh.buffer] takes them with [member MultiMesh.use_colors].
+			</description>
+		</method>
+		<method name="get_spore_chamber" qualifiers="const">
+			<return type="int" />
+			<param index="0" name="id" type="int" />
+			<description>
+				Returns the chamber of a spore, or [code]-1[/code] if it has none or is dead.
+			</description>
+		</method>
+		<method name="get_spore_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of living spores.
+			</description>
+		</method>
+		<method name="get_spore_count_for_chamber" qualifiers="const">
+			<return type="int" />
+			<param index="0" name="chamber_id" type="int" />
+			<description>
+				Returns the number of living spores of the chamber [param chamber_id].
+			</description>
+		</method>
+		<method name="get_spore_force_limit" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="id" type="int" />
+			<description>
+				Returns the largest radius a spore may have. See [method set_spore_force_limit].
+			</description>
+		</method>
+		<method name="get_spore_position" qualifiers="const">
+			<return type="Vector3" />
+			<param index="0" name="id" type="int" />
+			<description>
+				Returns the position of a spore.
+			</description>
+		</method>
+		<method name="get_spore_profile" qualifiers="const">
+			<return type="int" />
+			<param index="0" name="id" type="int" />
+			<description>
+				Returns the [enum Profile] of a spore.
+			</description>
+		</method>
+		<method name="get_spore_radius" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="id" type="int" />
+			<description>
+				Returns the current radius of a spore, or [code]0.0[/code] if it is dead.
+			</description>
+		</method>
+		<method name="get_spore_state" qualifiers="const">
+			<return type="int" />
+			<param index="0" name="id" type="int" />
+			<description>
+				Returns the [enum SporeState] of a spore.
+			</description>
+		</method>
+		<method name="get_spore_transforms_for_chamber" qualifiers="const">
+			<return type="PackedFloat32Array" />
+			<param index="0" name="chamber_id" type="int" />
+			<description>
+				Returns the transform of each spore of the chamber [param chamber_id] as 12 numbers, as [member MultiMesh.buffer] takes them.
+			</description>
+		</method>
+		<method name="get_sweep_depth" qualifiers="const">
+			<return type="float" />
+			<description>
+				Returns the depth the sweep has reached.
+			</description>
+		</method>
+		<method name="has_cell" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="grid_key" type="Vector3i" />
+			<description>
+				Returns [code]true[/code] if there is a cell at [param grid_key].
+			</description>
+		</method>
+		<method name="is_any_dangerous_spore_in_range" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="center" type="Vector3" />
+			<param index="1" name="radius" type="float" />
+			<description>
+				Returns [code]true[/code] if the sphere touches a spore that is not held back by a ward.
+			</description>
+		</method>
+		<method name="is_any_spore_in_range" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="center" type="Vector3" />
+			<param index="1" name="radius" type="float" />
+			<description>
+				Returns [code]true[/code] if the sphere touches a spore.
+			</description>
+		</method>
+		<method name="is_bfs_pending" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if a computation of depths is spread over several calls and not finished. See [member bfs_step_budget].
+			</description>
+		</method>
+		<method name="is_cell_blocked" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="grid_key" type="Vector3i" />
+			<description>
+				Returns [code]true[/code] if a cell is blocked by a ward.
+			</description>
+		</method>
+		<method name="is_spore_alive" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="id" type="int" />
+			<description>
+				Returns [code]true[/code] if a spore is alive.
+			</description>
+		</method>
+		<method name="is_spore_warded" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="id" type="int" />
+			<description>
+				Returns [code]true[/code] if a spore is within reach of a ward.
+			</description>
+		</method>
+		<method name="mark_cell_spawned">
+			<return type="void" />
+			<param index="0" name="grid_key" type="Vector3i" />
+			<description>
+				Marks a cell as one whose spore was spawned.
+			</description>
+		</method>
+		<method name="notify_cells_added">
+			<return type="void" />
+			<description>
+				Tells the manager that cells were added, so that the next [method advance_sweeps] computes their depths.
+			</description>
+		</method>
+		<method name="on_wards_changed">
+			<return type="void" />
+			<description>
+				Computes the blocked cells and the depths again after the wards changed.
+			</description>
+		</method>
+		<method name="propagate_depths">
+			<return type="void" />
+			<description>
+				Computes the depth of every cell that can be reached from the entry cells and the start cell.
+			</description>
+		</method>
+		<method name="query_nearby" qualifiers="const">
+			<return type="PackedInt32Array" />
+			<param index="0" name="position" type="Vector3" />
+			<description>
+				Returns the IDs of the spores whose center is within 8 units of [param position].
+			</description>
+		</method>
+		<method name="query_sphere" qualifiers="const">
+			<return type="PackedInt32Array" />
+			<param index="0" name="center" type="Vector3" />
+			<param index="1" name="radius" type="float" />
+			<description>
+				Returns the IDs of the spores that touch the sphere.
+			</description>
+		</method>
+		<method name="query_spores_in_range" qualifiers="const">
+			<return type="PackedInt32Array" />
+			<param index="0" name="position" type="Vector3" />
+			<param index="1" name="radius" type="float" />
+			<description>
+				Does the same as [method query_sphere].
+			</description>
+		</method>
+		<method name="remove_cell">
+			<return type="void" />
+			<param index="0" name="grid_key" type="Vector3i" />
+			<description>
+				Removes a cell from the graph.
+			</description>
+		</method>
+		<method name="remove_spore">
+			<return type="void" />
+			<param index="0" name="id" type="int" />
+			<description>
+				Removes a spore at once. Its ID may be used again for a new one.
+			</description>
+		</method>
+		<method name="remove_spores_in_chamber">
+			<return type="void" />
+			<param index="0" name="chamber_id" type="int" />
+			<param index="1" name="shrink_first" type="bool" default="false" />
+			<description>
+				Removes the spores of the chamber [param chamber_id]. If [param shrink_first] is [code]true[/code], they shrink before they are removed.
+			</description>
+		</method>
+		<method name="set_chamber_entry_cells">
+			<return type="void" />
+			<param index="0" name="chamber_id" type="int" />
+			<param index="1" name="keys" type="Vector3i[]" />
+			<description>
+				Sets the cells a chamber is entered by, which have a depth of [code]0[/code].
+			</description>
+		</method>
+		<method name="set_chamber_exit_cells">
+			<return type="void" />
+			<param index="0" name="chamber_id" type="int" />
+			<param index="1" name="keys" type="Vector3i[]" />
+			<description>
+				Sets the cells a chamber is left by.
+			</description>
+		</method>
+		<method name="set_chamber_speed">
+			<return type="void" />
+			<param index="0" name="chamber_id" type="int" />
+			<param index="1" name="speed" type="float" />
+			<description>
+				Sets how fast the sweep moves through a chamber, in units of depth per second.
+			</description>
+		</method>
+		<method name="set_player_chamber">
+			<return type="void" />
+			<param index="0" name="chamber" type="int" />
+			<description>
+				Sets the chamber the player is in, which decides whether the sweep has to catch up. See [member catch_up_threshold].
+			</description>
+		</method>
+		<method name="set_spore_force_limit">
+			<return type="void" />
+			<param index="0" name="id" type="int" />
+			<param index="1" name="limit" type="float" />
+			<description>
+				Sets the largest radius a spore may have. [code]0.0[/code] means no limit.
+			</description>
+		</method>
+		<method name="set_spore_profile">
+			<return type="void" />
+			<param index="0" name="id" type="int" />
+			<param index="1" name="profile" type="int" />
+			<description>
+				Sets the [enum Profile] of a spore.
+			</description>
+		</method>
+		<method name="set_spore_state">
+			<return type="void" />
+			<param index="0" name="id" type="int" />
+			<param index="1" name="state" type="int" />
+			<description>
+				Sets the [enum SporeState] of a spore.
+			</description>
+		</method>
+		<method name="set_start_cell">
+			<return type="void" />
+			<param index="0" name="grid_key" type="Vector3i" />
+			<description>
+				Sets a cell the depths are counted from, for when the first chamber has no entry cells.
+			</description>
+		</method>
+		<method name="set_sweep">
+			<return type="void" />
+			<param index="0" name="sweep" type="float" />
+			<description>
+				Sets the depth the sweep has reached, to match that of the host in multiplayer.
+			</description>
+		</method>
+		<method name="set_wards">
+			<return type="void" />
+			<param index="0" name="positions" type="Vector3[]" />
+			<param index="1" name="radii" type="float[]" />
+			<description>
+				Replaces all wards by those at [param positions] with the given [param radii].
+			</description>
+		</method>
+		<method name="shrink_spore">
+			<return type="void" />
+			<param index="0" name="id" type="int" />
+			<description>
+				Makes a spore shrink, after which it is removed. See [member overlap_shrink_duration].
+			</description>
+		</method>
+		<method name="shrink_spores_in_chamber">
+			<return type="void" />
+			<param index="0" name="chamber_id" type="int" />
+			<description>
+				Makes the spores of the chamber [param chamber_id] shrink, after which they are removed.
+			</description>
+		</method>
+		<method name="update">
+			<return type="void" />
+			<param index="0" name="delta" type="float" />
+			<param index="1" name="total_time" type="float" />
+			<description>
+				Updates the state and the radius of every spore. Call it once a frame.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="bfs_step_budget" type="int" setter="set_bfs_step_budget" getter="get_bfs_step_budget" default="0">
+			The most cells one [method advance_sweeps] works on when it computes the depths of added cells. At [code]0[/code], it computes them all in one call.
+		</member>
+		<member name="catch_up_speed_multiplier" type="float" setter="set_catch_up_speed_multiplier" getter="get_catch_up_speed_multiplier" default="5.0">
+			How much faster the sweep moves while it catches up with the player.
+		</member>
+		<member name="catch_up_threshold" type="int" setter="set_catch_up_threshold" getter="get_catch_up_threshold" default="1">
+			How many chambers the player must be ahead for the sweep to catch up.
+		</member>
+		<member name="chamber_zero_speed_multiplier" type="float" setter="set_chamber_zero_speed_multiplier" getter="get_chamber_zero_speed_multiplier" default="4.0">
+			How much faster the sweep moves in the chamber with the ID [code]0[/code].
+		</member>
+		<member name="client_mode" type="bool" setter="set_client_mode" getter="is_client_mode" default="false">
+			If [code]true[/code], the manager runs on a peer that is not the host.
+		</member>
+		<member name="depth_lifecycle_enabled" type="bool" setter="set_depth_lifecycle_enabled" getter="is_depth_lifecycle_enabled" default="true">
+			If [code]true[/code], spores far behind the sweep age faster.
+		</member>
+		<member name="depth_lifecycle_full_threshold" type="float" setter="set_depth_lifecycle_full_threshold" getter="get_depth_lifecycle_full_threshold" default="30.0">
+			How far behind the sweep spores mature at once, in units of depth.
+		</member>
+		<member name="depth_lifecycle_mid_multiplier" type="float" setter="set_depth_lifecycle_mid_multiplier" getter="get_depth_lifecycle_mid_multiplier" default="30.0">
+			How much faster spores age just before [member depth_lifecycle_full_threshold].
+		</member>
+		<member name="depth_lifecycle_mid_threshold" type="float" setter="set_depth_lifecycle_mid_threshold" getter="get_depth_lifecycle_mid_threshold" default="15.0">
+			How far behind the sweep spores begin to age faster, in units of depth.
+		</member>
+		<member name="depth_noise_amplitude" type="float" setter="set_depth_noise_amplitude" getter="get_depth_noise_amplitude" default="2.0">
+			How much noise is added to the depth of cells, in units of depth, so that the front of the sweep is not a straight line. At [code]0.0[/code], there is none.
+		</member>
+		<member name="depth_noise_frequency" type="float" setter="set_depth_noise_frequency" getter="get_depth_noise_frequency" default="1.0">
+			The frequency of the noise. See [member depth_noise_amplitude].
+		</member>
+		<member name="force_limit_shrink_speed" type="float" setter="set_force_limit_shrink_speed" getter="get_force_limit_shrink_speed" default="1.5">
+			How fast the radius of a spore grows back after a ward held it back, in units per second.
+		</member>
+		<member name="mature_phase_enabled" type="bool" setter="set_mature_phase_enabled" getter="is_mature_phase_enabled" default="true">
+			If [code]true[/code], spores stay at full size once they have grown, instead of dying.
+		</member>
+		<member name="max_radius_normal" type="float" setter="set_max_radius_normal" getter="get_max_radius_normal" default="35.0">
+			The largest radius of a spore with [constant PROFILE_NORMAL].
+		</member>
+		<member name="max_radius_strain" type="float" setter="set_max_radius_strain" getter="get_max_radius_strain" default="2.0">
+			The largest radius of a spore with [constant PROFILE_STRAIN].
+		</member>
+		<member name="overlap_cleanup_enabled" type="bool" setter="set_overlap_cleanup_enabled" getter="is_overlap_cleanup_enabled" default="false">
+			If [code]true[/code], some of the spores that overlap are removed at intervals.
+		</member>
+		<member name="overlap_interval" type="float" setter="set_overlap_interval" getter="get_overlap_interval" default="3.0">
+			The time between two removals of overlapping spores, in seconds.
+		</member>
+		<member name="overlap_min_count" type="int" setter="set_overlap_min_count" getter="get_overlap_min_count" default="10">
+			How many spores a chamber must have for overlapping ones to be removed.
+		</member>
+		<member name="overlap_radius" type="float" setter="set_overlap_radius" getter="get_overlap_radius" default="5.0">
+			The distance between the centers of two spores below which they count as overlapping.
+		</member>
+		<member name="overlap_shrink_duration" type="float" setter="set_overlap_shrink_duration" getter="get_overlap_shrink_duration" default="1.0">
+			How long a spore shrinks before it is removed, in seconds.
+		</member>
+		<member name="overlap_shrink_fraction" type="float" setter="set_overlap_shrink_fraction" getter="get_overlap_shrink_fraction" default="0.5">
+			The share of overlapping pairs from which a spore is removed.
+		</member>
+		<member name="payback_speed_multiplier" type="float" setter="set_payback_speed_multiplier" getter="get_payback_speed_multiplier" default="0.5">
+			The speed of the sweep while it makes up for having caught up before. See [member spore_handicap].
+		</member>
+		<member name="phase1_duration" type="float" setter="set_phase1_duration" getter="get_phase1_duration" default="0.6">
+			The duration of the first phase of growth, in seconds.
+		</member>
+		<member name="phase2_duration" type="float" setter="set_phase2_duration" getter="get_phase2_duration" default="25.0">
+			The duration of the second phase of growth, in seconds.
+		</member>
+		<member name="phase3_duration" type="float" setter="set_phase3_duration" getter="get_phase3_duration" default="20.0">
+			The duration of the third phase of growth, in seconds.
+		</member>
+		<member name="prune_enabled" type="bool" setter="set_prune_enabled" getter="is_prune_enabled" default="true">
+			If [code]true[/code], each spore is given a time at spawn after which it shrinks and is removed.
+		</member>
+		<member name="prune_fraction_immortal" type="float" setter="set_prune_fraction_immortal" getter="get_prune_fraction_immortal" default="0.1">
+			The share of spores that are never pruned.
+		</member>
+		<member name="prune_mean_elapsed" type="float" setter="set_prune_mean_elapsed" getter="get_prune_mean_elapsed" default="30.0">
+			The mean time until a spore is pruned, counted from [member prune_min_elapsed], in seconds.
+		</member>
+		<member name="prune_min_elapsed" type="float" setter="set_prune_min_elapsed" getter="get_prune_min_elapsed" default="3.0">
+			The shortest time after which a spore can be pruned, in seconds.
+		</member>
+		<member name="spore_handicap" type="float" setter="" getter="get_spore_handicap" default="0.0">
+			The extra depth the sweep covered while catching up, which it makes up for later by moving more slowly.
+		</member>
+		<member name="spore_res" type="float" setter="set_spore_res" getter="get_spore_res" default="1.0">
+			The distance between neighboring cells.
+		</member>
+		<member name="start_delay" type="float" setter="set_start_delay" getter="get_start_delay" default="1.5">
+			How long a new spore waits before it grows, in seconds.
+		</member>
+		<member name="ward_shrink_speed" type="float" setter="set_ward_shrink_speed" getter="get_ward_shrink_speed" default="1.5">
+			How fast the radius of a spore shrinks to the limit set by a ward, in units per second.
+		</member>
+	</members>
+	<constants>
+		<constant name="STATE_DEAD" value="0" enum="SporeState">
+			The spore does not exist, or was removed.
+		</constant>
+		<constant name="STATE_START_DELAY" value="1" enum="SporeState">
+			The spore waits to grow. See [member start_delay].
+		</constant>
+		<constant name="STATE_CONNECTING" value="2" enum="SporeState">
+			The spore is being connected to the one it grew from. Only set by [method set_spore_state].
+		</constant>
+		<constant name="STATE_ACTIVE" value="3" enum="SporeState">
+			The spore is active. Only set by [method set_spore_state].
+		</constant>
+		<constant name="STATE_DYING" value="4" enum="SporeState">
+			The spore is dying. Only set by [method set_spore_state].
+		</constant>
+		<constant name="STATE_MATURE" value="5" enum="SporeState">
+			The spore has reached its full size and keeps it.
+		</constant>
+		<constant name="STATE_SHRINKING" value="6" enum="SporeState">
+			The spore shrinks, and is removed after that.
+		</constant>
+		<constant name="PROFILE_NORMAL" value="0" enum="Profile">
+			An ordinary spore.
+		</constant>
+		<constant name="PROFILE_STRAIN" value="1" enum="Profile">
+			A small spore. See [member max_radius_strain].
+		</constant>
+	</constants>
+</class>

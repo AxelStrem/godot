@@ -16,21 +16,27 @@
 	<tutorials>
 	</tutorials>
 	<members>
+		<member name="blur_strength" type="float" setter="set_blur_strength" getter="get_blur_strength" default="0.0">
+			Applies an optional smoothing pass to the generated noise volume before any color ramp modulation. Increasing this value raises the blur radius and softens high-frequency details across all three axes. Set to [code]0.0[/code] to keep the original unsmoothed noise.
+		</member>
 		<member name="color_ramp" type="Gradient" setter="set_color_ramp" getter="get_color_ramp">
 			A [Gradient] which is used to map the luminance of each pixel to a color value.
 		</member>
 		<member name="depth" type="int" setter="set_depth" getter="get_depth" default="64">
 			Depth of the generated texture (in pixels).
 		</member>
+		<member name="generate_gradient" type="bool" setter="set_generate_gradient" getter="get_generate_gradient" default="false">
+			If [code]true[/code], the texture holds the gradient of the noise in its red, green and blue channels instead of the noise itself. In a shader, [code]sample * 2.0 - 1.0[/code] gives back the signed gradient. [member color_ramp] is not applied.
+		</member>
 		<member name="height" type="int" setter="set_height" getter="get_height" default="64">
 			Height of the generated texture (in pixels).
 		</member>
-		<member name="invert" type="bool" setter="set_invert" getter="get_invert" default="false">
-			If [code]true[/code], inverts the noise texture. White becomes black, black becomes white.
-		</member>
-		<member name="image_format" type="int" enum="Image.Format" setter="set_image_format" getter="get_image_format" default="0">
+		<member name="image_format" type="int" setter="set_image_format" getter="get_image_format" enum="Image.Format" default="0">
 			Determines the format used when writing the noise data. Supports [constant Image.FORMAT_L8], [constant Image.FORMAT_L16], [constant Image.FORMAT_LH], and [constant Image.FORMAT_LF].
 			[b]Note:[/b] When applying a [member color_ramp], the generated textures may be converted internally to another format.
+		</member>
+		<member name="invert" type="bool" setter="set_invert" getter="get_invert" default="false">
+			If [code]true[/code], inverts the noise texture. White becomes black, black becomes white.
 		</member>
 		<member name="noise" type="Noise" setter="set_noise" getter="get_noise">
 			The instance of the [Noise] object.
@@ -47,9 +53,6 @@
 		<member name="seamless_blend_skirt" type="float" setter="set_seamless_blend_skirt" getter="get_seamless_blend_skirt" default="0.1">
 			Used for the default/fallback implementation of the seamless texture generation. It determines the distance over which the seams are blended. High values may result in less details and contrast. See [Noise] for further details.
 			[b]Note:[/b] If using a [member width], [member height] or [member depth] lower than the default, you may need to increase [member seamless_blend_skirt] to make seamless blending more effective.
-		</member>
-		<member name="blur_strength" type="float" setter="set_blur_strength" getter="get_blur_strength" default="0.0">
-			Applies an optional smoothing pass to the generated noise volume before any color ramp modulation. Increasing this value raises the blur radius and softens high-frequency details across all three axes. Set to [code]0.0[/code] to keep the original unsmoothed noise.
 		</member>
 		<member name="width" type="int" setter="set_width" getter="get_width" default="64">
 			Width of the generated texture (in pixels).

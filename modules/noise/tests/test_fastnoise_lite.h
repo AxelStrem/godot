@@ -597,6 +597,15 @@ void compare_image_with_reference(const Ref<Image> &p_img, const Ref<Image> &p_r
 	}
 }
 
+// The blending of 8-bit images truncates, so a build with double precision may come out one gray level away from the reference.
+void compare_blended_image_with_reference(const Ref<Image> &p_img, const Ref<Image> &p_reference_img) {
+	for (int y = 0; y < p_img->get_height(); y++) {
+		for (int x = 0; x < p_img->get_width(); x++) {
+			CHECK(Math::abs(p_img->get_pixel(x, y).r - p_reference_img->get_pixel(x, y).r) <= 1.5f / 255.0f);
+		}
+	}
+}
+
 TEST_CASE("[FastNoiseLite] Generating seamless 2D images (11x11px) and compare to reference images") {
 	FastNoiseLite noise;
 	noise.set_noise_type(FastNoiseLite::NoiseType::TYPE_CELLULAR);
@@ -638,7 +647,7 @@ TEST_CASE("[FastNoiseLite] Generating seamless 2D images (11x11px) and compare t
 		Ref<Image> ref_img_4 = memnew(Image);
 		ref_img_4->set_data(11, 11, false, Image::FORMAT_L8, ref_img_4_data);
 
-		compare_image_with_reference(img, ref_img_4);
+		compare_blended_image_with_reference(img, ref_img_4);
 	}
 }
 

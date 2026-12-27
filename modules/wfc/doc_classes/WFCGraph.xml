@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="WFCGraph" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		The elements a [WFCSolver] works on.
+	</brief_description>
+	<description>
+		A copy of the elements and their connections, passed to a [WFCGraphProcessor]. It does not touch the scene tree, so it can be used in a thread.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_element" qualifiers="const">
+			<return type="WFCGraphElement" />
+			<param index="0" name="id" type="int" />
+			<description>
+				Returns the element with the given [param id], or [code]null[/code].
+			</description>
+		</method>
+		<method name="get_element_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of elements.
+			</description>
+		</method>
+		<method name="get_elements" qualifiers="const">
+			<return type="Array" />
+			<description>
+				Returns all elements.
+			</description>
+		</method>
+		<method name="get_elements_of_type" qualifiers="const">
+			<return type="Array" />
+			<param index="0" name="type" type="StringName" />
+			<description>
+				Returns the elements of the given [param type].
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="seed" type="int" setter="set_seed" getter="get_seed" default="0">
+			The seed of the solver.
+		</member>
+	</members>
+</class>

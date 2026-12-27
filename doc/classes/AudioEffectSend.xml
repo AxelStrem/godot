@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AudioEffectSend" inherits="AudioEffect" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Sends a copy of an audio bus to another bus.
+	</brief_description>
+	<description>
+		This effect passes the audio of its bus through unchanged, and adds a copy of it to [member send_bus], as an auxiliary send of a mixing console does.
+		[b]Note:[/b] The copy can only go to a bus to the left of this one. Otherwise, it goes to the Master bus, which prevents feedback.
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="send_amount_db" type="float" setter="set_send_amount_db" getter="get_send_amount_db" default="0.0">
+			The volume of the copy, in decibels.
+		</member>
+		<member name="send_bus" type="StringName" setter="set_send_bus" getter="get_send_bus" default="&amp;&quot;&quot;">
+			The name of the bus that receives the copy.
+		</member>
+	</members>
+</class>

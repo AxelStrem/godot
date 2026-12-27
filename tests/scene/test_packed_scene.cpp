@@ -2912,6 +2912,7 @@ TEST_CASE("[PackedScene] Runtime plan customization ignores unrelated instanced 
 }
 #endif // TOOLS_ENABLED
 
+#ifdef TOOLS_ENABLED
 TEST_CASE("[PackedScene] Runtime plan customization keeps groups added to an instance's nodes") {
 	Node *child_root = memnew(Node);
 	child_root->set_name("ChildRoot");
@@ -3148,6 +3149,7 @@ TEST_CASE("[PackedScene] Runtime plan customization tells instances that they ar
 	memdelete(instance);
 	DirAccess::remove_file_or_error(child_path);
 }
+#endif // TOOLS_ENABLED
 
 TEST_CASE("[PackedScene] Set Path") {
 	// Create a scene to pack.

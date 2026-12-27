@@ -2146,6 +2146,38 @@
 				Sets the extents (width and height) in meters for this area light. Equivalent to [member AreaLight3D.area_size].
 			</description>
 		</method>
+		<method name="light_area_set_spread_angle">
+			<return type="void" />
+			<param index="0" name="light" type="RID" />
+			<param index="1" name="angle" type="float" />
+			<description>
+				Sets the angle in degrees by which this area light spreads outward from its edges. Equivalent to [member AreaLight3D.area_spread_angle].
+			</description>
+		</method>
+		<method name="light_area_set_spread_attenuation">
+			<return type="void" />
+			<param index="0" name="light" type="RID" />
+			<param index="1" name="attenuation" type="float" />
+			<description>
+				Sets how this area light fades toward the edge of its cone. Equivalent to [member AreaLight3D.area_spread_attenuation].
+			</description>
+		</method>
+		<method name="light_area_set_spread_bleed">
+			<return type="void" />
+			<param index="0" name="light" type="RID" />
+			<param index="1" name="bleed" type="float" />
+			<description>
+				Sets the share of this area light that remains outside its cone. Equivalent to [member AreaLight3D.area_spread_bleed].
+			</description>
+		</method>
+		<method name="light_area_set_use_node_scale">
+			<return type="void" />
+			<param index="0" name="light" type="RID" />
+			<param index="1" name="enable" type="bool" />
+			<description>
+				If [param enable] is [code]true[/code], the size of this area light follows the scale of its instance. Equivalent to [member AreaLight3D.area_use_node_scale].
+			</description>
+		</method>
 		<method name="light_directional_set_blend_splits">
 			<return type="void" />
 			<param index="0" name="light" type="RID" />
@@ -2199,7 +2231,7 @@
 			<param index="0" name="light" type="RID" />
 			<param index="1" name="length" type="float" />
 			<description>
-				Sets the length of the line light's segment, which lies along the light's local X axis, centred on its origin. Equivalent to [member LineLight3D.line_length].
+				Sets the length of the line light's segment, which lies along the light's local X axis, centered on its origin. Equivalent to [member LineLight3D.line_length].
 			</description>
 		</method>
 		<method name="light_line_set_normalize_energy">
@@ -4243,13 +4275,6 @@
 				[b]Note:[/b] When GPU utilization is low enough during a certain period of time, GPUs will decrease their power state (which in turn decreases core and memory clock speeds). This can cause the reported GPU time to increase if GPU utilization is kept low enough by a framerate cap (compared to what it would be at the GPU's highest power state). Keep this in mind when benchmarking using [method viewport_get_measured_render_time_gpu]. This behavior can be overridden in the graphics driver settings at the cost of higher power usage.
 			</description>
 		</method>
-		<method name="viewport_is_using_hdr_2d_full_precision">
-			<return type="bool" />
-			<param index="0" name="viewport" type="RID" />
-			<description>
-				Returns [code]true[/code] if the viewport is currently rendering 2D content into a 32-bit floating-point HDR buffer. This returns [code]false[/code] when HDR is disabled or when the renderer falls back to half-float precision.
-			</description>
-		</method>
 		<method name="viewport_get_render_info">
 			<return type="int" />
 			<param index="0" name="viewport" type="RID" />
@@ -4292,6 +4317,13 @@
 			<description>
 				Returns the viewport's update mode.
 				[b]Warning:[/b] Calling this from any thread other than the rendering thread will be detrimental to performance.
+			</description>
+		</method>
+		<method name="viewport_is_using_hdr_2d_full_precision" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="viewport" type="RID" />
+			<description>
+				Returns [code]true[/code] if the viewport is currently rendering 2D content into a 32-bit floating-point HDR buffer. This returns [code]false[/code] when HDR is disabled or when the renderer falls back to half-float precision.
 			</description>
 		</method>
 		<method name="viewport_remove_canvas">

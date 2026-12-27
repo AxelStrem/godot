@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="WFCNeighbor" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Where a [WFCElement] expects a neighbor.
+	</brief_description>
+	<description>
+		Describes one side of a [WFCElement]. The solver connects it to the nearest element of the right [member type] close to [member offset].
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="angle" type="Vector3" setter="set_angle" getter="get_angle" default="Vector3(0, 0, 0)">
+			The expected rotation of the neighbor.
+			[b]Note:[/b] [WFCSolver] does not use this value.
+		</member>
+		<member name="angular_wobble" type="Vector3" setter="set_angular_wobble" getter="get_angular_wobble" default="Vector3(0.5, 0.5, 0.5)">
+			How far the neighbor may be rotated from this element around each axis, in radians.
+		</member>
+		<member name="connection" type="StringName" setter="set_connection" getter="get_connection" default="&amp;&quot;&quot;">
+			The connection of this side.
+			[b]Note:[/b] [WFCSolver] does not use this value.
+		</member>
+		<member name="inv_name" type="StringName" setter="set_inv_name" getter="get_inv_name" default="&amp;&quot;&quot;">
+			The name of the neighbor's side that faces this one.
+		</member>
+		<member name="name" type="StringName" setter="set_side_name" getter="get_side_name" default="&amp;&quot;&quot;">
+			The name of this side.
+		</member>
+		<member name="offset" type="Vector3" setter="set_offset" getter="get_offset" default="Vector3(0, 0, 0)">
+			The expected position of the neighbor, relative to this element.
+		</member>
+		<member name="primary" type="bool" setter="set_primary" getter="is_primary" default="true">
+			If [code]true[/code], the solver looks for a neighbor from this side. If [code]false[/code], the side is only connected when the neighbor finds this element.
+		</member>
+		<member name="rotation_lock" type="StringName" setter="set_rotation_lock" getter="get_rotation_lock" default="&amp;&quot;&quot;">
+			The rotation this side is locked to.
+			[b]Note:[/b] [WFCSolver] does not use this value.
+		</member>
+		<member name="type" type="StringName" setter="set_type" getter="get_type" default="&amp;&quot;&quot;">
+			The type the neighbor must have.
+		</member>
+		<member name="wobble" type="float" setter="set_wobble" getter="get_wobble" default="0.001">
+			The largest squared distance between the neighbor and [member offset].
+		</member>
+	</members>
+</class>

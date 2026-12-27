@@ -147,6 +147,14 @@ const Vector<String> prop_allowed_inherited_member_hiding = {
 	// Included for the sake of CI, with the understanding that they *deserve* warnings.
 	"GltfAccessor.GetType",
 	"GltfAccessor.MethodName.GetType",
+	"SceneInstantiationPlanNode.GetType",
+	"SceneInstantiationPlanNode.MethodName.GetType",
+	"WfcElement.GetType",
+	"WfcElement.MethodName.GetType",
+	"WfcGraphElement.GetType",
+	"WfcGraphElement.MethodName.GetType",
+	"WfcNeighbor.GetType",
+	"WfcNeighbor.MethodName.GetType",
 };
 
 // We force the following enums to always add the 'Enum' suffix which is usually

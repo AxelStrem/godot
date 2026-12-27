@@ -53,20 +53,20 @@
 			<param index="0" name="center" type="Vector3" />
 			<param index="1" name="k" type="int" />
 			<param index="2" name="mask" type="int" default="4294967295" />
-			<param index="3" name="max_radius" type="float" default="inf" />
+			<param index="3" name="max_radius" type="float" default="-1.0" />
 			<param index="4" name="exclude" type="Node3D" default="null" />
 			<description>
-				Returns up to [param k] tracked nodes nearest to [param center], nearest first, among those whose mask shares a bit with [param mask] and that are within [param max_radius]. [param exclude] is never returned; pass the caller to leave itself out.
+				Returns up to [param k] tracked nodes nearest to [param center], nearest first, among those whose mask shares a bit with [param mask] and that are within [param max_radius]. A negative [param max_radius] means no limit. [param exclude] is never returned; pass the caller to leave itself out.
 			</description>
 		</method>
 		<method name="query_nearest" qualifiers="const">
 			<return type="Node3D" />
 			<param index="0" name="center" type="Vector3" />
 			<param index="1" name="mask" type="int" default="4294967295" />
-			<param index="2" name="max_radius" type="float" default="inf" />
+			<param index="2" name="max_radius" type="float" default="-1.0" />
 			<param index="3" name="exclude" type="Node3D" default="null" />
 			<description>
-				Returns the tracked node nearest to [param center] whose mask shares a bit with [param mask], within [param max_radius], or [code]null[/code] if there is none. [param exclude] is never returned.
+				Returns the tracked node nearest to [param center] whose mask shares a bit with [param mask], within [param max_radius], or [code]null[/code] if there is none. A negative [param max_radius] means no limit. [param exclude] is never returned.
 			</description>
 		</method>
 		<method name="query_radius" qualifiers="const">

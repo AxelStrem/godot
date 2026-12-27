@@ -29,6 +29,7 @@
 /**************************************************************************/
 
 #include "noise.h"
+#include "noise.compat.inc"
 
 #include "core/math/math_funcs.h"
 #include "core/object/class_db.h"

@@ -275,9 +275,14 @@
 /modules/raycast/                             @godotengine/rendering
 /modules/raycast/**/*.py                      @godotengine/rendering @godotengine/buildsystem
 /modules/raycast/**/SCsub                     @godotengine/rendering @godotengine/buildsystem
+/modules/shader_texture/                      @godotengine/rendering
+/modules/shader_texture/**/*.py               @godotengine/rendering @godotengine/buildsystem
+/modules/shader_texture/**/SCsub              @godotengine/rendering @godotengine/buildsystem
+/modules/shader_texture/doc_classes/          @godotengine/rendering @godotengine/documentation
 /modules/tentacle_renderer/                   @godotengine/rendering
 /modules/tentacle_renderer/**/*.py            @godotengine/rendering @godotengine/buildsystem
 /modules/tentacle_renderer/**/SCsub           @godotengine/rendering @godotengine/buildsystem
+/modules/tentacle_renderer/doc_classes/       @godotengine/rendering @godotengine/documentation
 /modules/texture_streaming/                   @godotengine/rendering
 /modules/texture_streaming/**/*.py            @godotengine/rendering @godotengine/buildsystem
 /modules/texture_streaming/**/SCsub           @godotengine/rendering @godotengine/buildsystem
@@ -372,6 +377,7 @@
 /modules/navigation_3d/**/*.py                @godotengine/navigation @godotengine/buildsystem
 /modules/navigation_3d/**/SCsub               @godotengine/navigation @godotengine/buildsystem
 /modules/navigation_3d/editor/                @godotengine/navigation @godotengine/editor
+/modules/spatial_index/                       @godotengine/core
 /modules/noise/                               @godotengine/core
 /modules/noise/**/*.py                        @godotengine/core @godotengine/buildsystem
 /modules/noise/**/SCsub                       @godotengine/core @godotengine/buildsystem
@@ -383,17 +389,26 @@
 /modules/objectdb_profiler/**/*.py            @godotengine/debugger @godotengine/buildsystem
 /modules/objectdb_profiler/**/SCsub           @godotengine/debugger @godotengine/buildsystem
 /modules/objectdb_profiler/editor/            @godotengine/debugger @godotengine/editor
+/modules/spore/                               @godotengine/core
+/modules/spore/**/*.py                        @godotengine/core @godotengine/buildsystem
+/modules/spore/**/SCsub                       @godotengine/core @godotengine/buildsystem
+/modules/spore/doc_classes/                   @godotengine/core @godotengine/documentation
 /modules/tilemap/                             @godotengine/2d-nodes
 /modules/tilemap/**/*.py                      @godotengine/2d-nodes @godotengine/buildsystem
 /modules/tilemap/**/SCsub                     @godotengine/2d-nodes @godotengine/buildsystem
 /modules/tilemap/doc_classes/                 @godotengine/2d-nodes @godotengine/documentation
 /modules/tilemap/editor/                      @godotengine/2d-nodes @godotengine/editor
 /modules/tilemap/editor/**/SCsub              @godotengine/2d-nodes @godotengine/editor @godotengine/buildsystem
+/modules/wfc/                                 @godotengine/core
+/modules/wfc/**/*.py                          @godotengine/core @godotengine/buildsystem
+/modules/wfc/**/SCsub                         @godotengine/core @godotengine/buildsystem
+/modules/wfc/doc_classes/                     @godotengine/core @godotengine/documentation
 /modules/zip/                                 @godotengine/core
 /modules/zip/**/*.py                          @godotengine/core @godotengine/buildsystem
 /modules/zip/**/SCsub                         @godotengine/core @godotengine/buildsystem
 /modules/zip/doc_classes/                     @godotengine/core @godotengine/documentation
 /modules/zip/tests/                           @godotengine/core @godotengine/tests
+/modules/wfc/                                 @godotengine/core
 
 # Platform
 

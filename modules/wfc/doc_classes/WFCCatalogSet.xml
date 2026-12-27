@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="WFCCatalogSet" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Several [WFCCatalog]s used together.
+	</brief_description>
+	<description>
+		Joins the rules of several [WFCCatalog]s for a [WFCSolver].
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="merge_rules" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Returns the rules of all [member catalogs] as one [Dictionary].
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="catalogs" type="WFCCatalog[]" setter="set_catalogs" getter="get_catalogs" default="[]">
+			The catalogs to join.
+		</member>
+	</members>
+</class>
