@@ -7,7 +7,9 @@ def configure(env):
 
 
 def get_doc_classes():
-    return []
+    return [
+        "ShaderTexture2D",
+    ]
 
 
 def get_doc_path():

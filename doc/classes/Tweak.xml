@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="Tweak" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A temporary change to a property.
+	</brief_description>
+	<description>
+		A change to a property of an object that can be stacked with others, such as the effect of a perk or a buff. The property's base value is kept, and all of its tweaks are applied on top. The change ends when the tweak is freed, so keep a reference to it.
+		Tweaks are created with [method Node.create_tweak] and [method Node.create_tweak_dynamic]. To change a script variable, mark it with [annotation @GDScript.@tweakable].
+		[codeblock]
+		@tweakable var speed = 5.0
+		var boost
+
+		func _ready():
+			boost = create_tweak(self, "speed", 2.0, Tweak.ACTION_MULTIPLY) # Speed is 10.0.
+			boost = null # Speed is 5.0 again.
+		[/codeblock]
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="value" type="Variant" setter="set_value" getter="get_value">
+			The value the property is changed by. Changing it updates the property.
+		</member>
+	</members>
+	<constants>
+		<constant name="ACTION_ADD" value="1" enum="ActionType">
+			Adds the value to the property.
+		</constant>
+		<constant name="ACTION_SUBTRACT" value="2" enum="ActionType">
+			Subtracts the value from the property.
+		</constant>
+		<constant name="ACTION_MULTIPLY" value="3" enum="ActionType">
+			Multiplies the property by the value.
+		</constant>
+		<constant name="ACTION_DIVIDE" value="4" enum="ActionType">
+			Divides the property by the value.
+		</constant>
+		<constant name="ACTION_SET" value="0" enum="ActionType">
+			Replaces the property by the value.
+		</constant>
+		<constant name="ACTION_AND" value="5" enum="ActionType">
+			Combines the property and the value with a logical AND.
+		</constant>
+		<constant name="ACTION_OR" value="6" enum="ActionType">
+			Combines the property and the value with a logical OR.
+		</constant>
+	</constants>
+</class>

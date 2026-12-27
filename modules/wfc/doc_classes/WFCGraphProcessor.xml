@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="WFCGraphProcessor" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Changes a [WFCGraph] before and after it is solved.
+	</brief_description>
+	<description>
+		Extend this class to add rules a [WFCCatalog] cannot express, and set it as [member WFCSolver.graph_processor].
+		[b]Note:[/b] With [method WFCSolver.resolve_async], the methods are called from a thread.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="_post_resolve" qualifiers="virtual">
+			<return type="void" />
+			<param index="0" name="graph" type="WFCGraph" />
+			<description>
+				Called after the options were selected.
+			</description>
+		</method>
+		<method name="_pre_resolve" qualifiers="virtual">
+			<return type="void" />
+			<param index="0" name="graph" type="WFCGraph" />
+			<description>
+				Called before any option is selected, to remove options or select some.
+			</description>
+		</method>
+		<method name="post_resolve">
+			<return type="void" />
+			<param index="0" name="graph" type="WFCGraph" />
+			<description>
+				Calls [method _post_resolve].
+			</description>
+		</method>
+		<method name="pre_resolve">
+			<return type="void" />
+			<param index="0" name="graph" type="WFCGraph" />
+			<description>
+				Calls [method _pre_resolve].
+			</description>
+		</method>
+	</methods>
+</class>

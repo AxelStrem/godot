@@ -83,6 +83,9 @@
 			Represents the type of MIDI message (see the [enum MIDIMessage] enum).
 			For more information, see the [url=https://www.midi.org/specifications-old/item/table-2-expanded-messages-list-status-bytes]MIDI message status byte list chart[/url].
 		</member>
+		<member name="midi_input" type="int" setter="set_midi_input" getter="get_midi_input" default="0">
+			The index of the MIDI input this event came from.
+		</member>
 		<member name="pitch" type="int" setter="set_pitch" getter="get_pitch" default="0">
 			The pitch index number of this MIDI message. This value ranges from [code]0[/code] to [code]127[/code].
 			On a piano, the [b]middle C[/b] is [code]60[/code], followed by a [b]C-sharp[/b] ([code]61[/code]), then a [b]D[/b] ([code]62[/code]), and so on. Each octave is split in offsets of 12. See the "MIDI note number" column of the [url=https://en.wikipedia.org/wiki/Piano_key_frequencies]piano key frequency chart[/url] a full list.
@@ -90,6 +93,9 @@
 		<member name="pressure" type="int" setter="set_pressure" getter="get_pressure" default="0">
 			The strength of the key being pressed. This value ranges from [code]0[/code] to [code]127[/code].
 			[b]Note:[/b] For many devices, this value is always [code]0[/code]. Other devices such as musical keyboards may simulate pressure by changing the [member velocity], instead.
+		</member>
+		<member name="timestamp" type="int" setter="set_timestamp" getter="get_timestamp" default="0">
+			The time of this event, as reported by the MIDI driver. Its unit and origin depend on the platform.
 		</member>
 		<member name="velocity" type="int" setter="set_velocity" getter="get_velocity" default="0">
 			The velocity of the MIDI message. This value ranges from [code]0[/code] to [code]127[/code]. For a musical keyboard, this corresponds to how quickly the key was pressed, and is rarely above [code]110[/code] in practice.

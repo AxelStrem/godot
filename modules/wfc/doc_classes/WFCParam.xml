@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="WFCParam" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		An option of a [WFCElement].
+	</brief_description>
+	<description>
+		One of the scenes a [WFCElement] can be filled with.
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="enabled" type="bool" setter="set_enabled" getter="is_enabled" default="true">
+			If [code]false[/code], the option is not used.
+		</member>
+		<member name="option" type="StringName" setter="set_option" getter="get_option" default="&amp;&quot;&quot;">
+			The name of the option, as in [member WFCCatalog.rules].
+		</member>
+		<member name="probability" type="float" setter="set_probability" getter="get_probability" default="1.0">
+			How often the option is selected, relative to the others.
+		</member>
+		<member name="scene" type="PackedScene" setter="set_scene" getter="get_scene">
+			The scene to create when the option is selected.
+		</member>
+		<member name="symmetry_fold" type="int" setter="set_symmetry_fold" getter="get_symmetry_fold" default="1">
+			In how many rotations around the Y axis the option can be used. At [code]1[/code], it is not rotated.
+		</member>
+	</members>
+</class>

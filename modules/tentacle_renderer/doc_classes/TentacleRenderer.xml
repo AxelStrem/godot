@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="TentacleRenderer" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Draws tentacles into a texture.
+	</brief_description>
+	<description>
+		An earlier way to draw tentacles, with a [RenderingDevice] of its own. Use [TentacleCluster] instead.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="clear_tentacles">
+			<return type="void" />
+			<description>
+				Removes all tentacles.
+			</description>
+		</method>
+		<method name="get_active_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of tentacles.
+			</description>
+		</method>
+		<method name="get_color_texture" qualifiers="const">
+			<return type="RID" />
+			<description>
+				Returns the texture the tentacles are drawn into. It belongs to the renderer's own [RenderingDevice].
+			</description>
+		</method>
+		<method name="get_color_texture_data" qualifiers="const">
+			<return type="PackedByteArray" />
+			<description>
+				Returns the pixels of the texture the tentacles are drawn into.
+			</description>
+		</method>
+		<method name="get_size" qualifiers="const">
+			<return type="Vector2i" />
+			<description>
+				Returns the size of the texture.
+			</description>
+		</method>
+		<method name="initialize">
+			<return type="void" />
+			<description>
+				Creates the [RenderingDevice] and all it needs. Call it before anything is drawn.
+			</description>
+		</method>
+		<method name="is_initialized" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] after [method initialize].
+			</description>
+		</method>
+		<method name="render">
+			<return type="RID" />
+			<param index="0" name="camera_transform" type="Transform3D" />
+			<param index="1" name="camera_projection" type="Projection" />
+			<param index="2" name="time" type="float" />
+			<description>
+				Draws the tentacles as seen by the given camera, and returns the texture.
+			</description>
+		</method>
+		<method name="set_max_tentacles">
+			<return type="void" />
+			<param index="0" name="count" type="int" />
+			<description>
+				Sets how many tentacles there can be.
+			</description>
+		</method>
+		<method name="set_noise_amplitude">
+			<return type="void" />
+			<param index="0" name="value" type="float" />
+			<description>
+				Sets how far the tentacles sway.
+			</description>
+		</method>
+		<method name="set_noise_frequency">
+			<return type="void" />
+			<param index="0" name="value" type="float" />
+			<description>
+				Sets the frequency of the noise that makes the tentacles sway.
+			</description>
+		</method>
+		<method name="set_noise_speed">
+			<return type="void" />
+			<param index="0" name="value" type="float" />
+			<description>
+				Sets how fast the tentacles sway.
+			</description>
+		</method>
+		<method name="set_segments">
+			<return type="void" />
+			<param index="0" name="segments" type="int" />
+			<description>
+				Sets the number of segments in each tentacle.
+			</description>
+		</method>
+		<method name="set_size">
+			<return type="void" />
+			<param index="0" name="size" type="Vector2i" />
+			<description>
+				Sets the size of the texture.
+			</description>
+		</method>
+		<method name="set_taper_amount">
+			<return type="void" />
+			<param index="0" name="value" type="float" />
+			<description>
+				Sets how much the tentacles narrow toward their end.
+			</description>
+		</method>
+		<method name="set_tentacle_data">
+			<return type="void" />
+			<param index="0" name="data" type="PackedFloat32Array" />
+			<param index="1" name="count" type="int" />
+			<description>
+				Sets the tentacles, as 12 numbers for each of [param count].
+			</description>
+		</method>
+		<method name="set_width_scale">
+			<return type="void" />
+			<param index="0" name="value" type="float" />
+			<description>
+				Sets a factor for the width of all tentacles.
+			</description>
+		</method>
+	</methods>
+</class>

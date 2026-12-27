@@ -592,6 +592,13 @@
 				[b]Note:[/b] In C#, [param property] must be in snake_case when referring to built-in Godot properties. Prefer using the names exposed in the [code]PropertyName[/code] class to avoid allocating a new [StringName] on each call.
 			</description>
 		</method>
+		<method name="get_base_value" qualifiers="const">
+			<return type="Variant" />
+			<param index="0" name="property" type="StringName" />
+			<description>
+				Returns the value of [param property] without the changes any [Tweak] makes to it.
+			</description>
+		</method>
 		<method name="get_class" qualifiers="const">
 			<return type="String" />
 			<description>
@@ -716,6 +723,14 @@
 			<return type="StringName" />
 			<description>
 				Returns the name of the translation domain used by [method tr] and [method tr_n]. See also [TranslationServer].
+			</description>
+		</method>
+		<method name="get_tweaked" qualifiers="const">
+			<return type="Variant" />
+			<param index="0" name="property" type="StringName" />
+			<param index="1" name="add_to_base" type="Variant" />
+			<description>
+				Returns the value [param property] would have if [param add_to_base] were added to its base value, with every [Tweak] applied on top.
 			</description>
 		</method>
 		<method name="has_connections" qualifiers="const">

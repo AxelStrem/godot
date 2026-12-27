@@ -307,6 +307,15 @@ class Noise : public Resource {
 protected:
 	static void _bind_methods();
 
+#ifndef DISABLE_DEPRECATED
+	Ref<Image> _get_image_bind_compat_no_format(int p_width, int p_height, bool p_invert, bool p_in_3d_space, bool p_normalize) const;
+	Ref<Image> _get_seamless_image_bind_compat_no_format(int p_width, int p_height, bool p_invert, bool p_in_3d_space, real_t p_blend_skirt, bool p_normalize) const;
+	TypedArray<Image> _get_image_3d_bind_compat_no_format(int p_width, int p_height, int p_depth, bool p_invert, bool p_normalize) const;
+	TypedArray<Image> _get_seamless_image_3d_bind_compat_no_format(int p_width, int p_height, int p_depth, bool p_invert, real_t p_blend_skirt, bool p_normalize) const;
+
+	static void _bind_compatibility_methods();
+#endif
+
 public:
 	// Virtual destructor so we can delete any Noise derived object when referenced as a Noise*.
 	virtual ~Noise() {}

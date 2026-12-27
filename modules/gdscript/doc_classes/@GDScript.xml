@@ -621,6 +621,14 @@
 				[/codeblock]
 			</description>
 		</annotation>
+		<annotation name="@export_linked">
+			<return type="void" />
+			<param index="0" name="node_path" type="String" />
+			<param index="1" name="property" type="String" />
+			<description>
+				Export a property that stands for the property [param property] of the node at [param node_path], instead of holding a value of its own.
+			</description>
+		</annotation>
 		<annotation name="@export_multiline" qualifiers="vararg">
 			<return type="void" />
 			<param index="0" name="hint" type="String" default="&quot;&quot;" />
@@ -827,6 +835,12 @@
 				extends Node
 				[/codeblock]
 				[b]Note:[/b] As annotations describe their subject, the [annotation @tool] annotation must be placed before the class definition and inheritance.
+			</description>
+		</annotation>
+		<annotation name="@tweakable">
+			<return type="void" />
+			<description>
+				Mark a variable as one a [Tweak] can change. Assigning to it then changes its base value, and the tweaks are applied on top. Can only be used in classes that inherit [Node]. See [method Node.create_tweak].
 			</description>
 		</annotation>
 		<annotation name="@warning_ignore" qualifiers="vararg">

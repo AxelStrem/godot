@@ -1,0 +1,7 @@
+Validate extension JSON: Error: Field 'classes/Image/methods/bump_map_to_normal_map/arguments': size changed value in new API, from 1 to 2.
+Validate extension JSON: Error: Field 'classes/Noise/methods/get_image/arguments': size changed value in new API, from 5 to 6.
+Validate extension JSON: Error: Field 'classes/Noise/methods/get_image_3d/arguments': size changed value in new API, from 5 to 6.
+Validate extension JSON: Error: Field 'classes/Noise/methods/get_seamless_image/arguments': size changed value in new API, from 6 to 7.
+Validate extension JSON: Error: Field 'classes/Noise/methods/get_seamless_image_3d/arguments': size changed value in new API, from 6 to 7.
+
+Added an optional "format" argument, so that these methods are no longer limited to 8 bits per channel. Compatibility methods registered.

@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="ShaderTexture2D" inherits="Texture2D" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A texture drawn by a shader.
+	</brief_description>
+	<description>
+		Draws a [Shader] of the canvas item type once and keeps the result as an ordinary texture. It is drawn again when the shader, its parameters or the settings below change.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_shader_parameter" qualifiers="const">
+			<return type="Variant" />
+			<param index="0" name="param" type="StringName" />
+			<description>
+				Returns the value of the shader parameter [param param].
+			</description>
+		</method>
+		<method name="set_shader_parameter">
+			<return type="void" />
+			<param index="0" name="param" type="StringName" />
+			<param index="1" name="value" type="Variant" />
+			<description>
+				Sets the shader parameter [param param] to [param value].
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="channels" type="int" setter="set_channels" getter="get_channels" enum="ShaderTexture2D.ChannelLayout" default="3">
+			The color channels the texture stores.
+		</member>
+		<member name="generate_mipmaps" type="bool" setter="set_generate_mipmaps" getter="is_generating_mipmaps" default="false">
+			If [code]true[/code], mipmaps are generated for the texture.
+		</member>
+		<member name="height" type="int" setter="set_height" getter="get_height" default="512">
+			Height of the texture, in pixels.
+		</member>
+		<member name="precision" type="int" setter="set_precision" getter="get_precision" enum="ShaderTexture2D.Precision" default="0">
+			The number format of each channel.
+		</member>
+		<member name="resource_local_to_scene" type="bool" setter="set_local_to_scene" getter="is_local_to_scene" overrides="Resource" default="false" />
+		<member name="shader" type="Shader" setter="set_shader" getter="get_shader">
+			The shader that draws the texture.
+		</member>
+		<member name="shader_parameters" type="Dictionary" setter="set_shader_parameters" getter="get_shader_parameters" default="{}">
+			The parameters of [member shader], by name.
+		</member>
+		<member name="width" type="int" setter="set_width" getter="get_width" default="512">
+			Width of the texture, in pixels.
+		</member>
+	</members>
+	<constants>
+		<constant name="CHANNEL_L" value="0" enum="ChannelLayout">
+			One channel, luminance.
+		</constant>
+		<constant name="CHANNEL_RG" value="1" enum="ChannelLayout">
+			Red and green.
+		</constant>
+		<constant name="CHANNEL_RGB" value="2" enum="ChannelLayout">
+			Red, green and blue.
+		</constant>
+		<constant name="CHANNEL_RGBA" value="3" enum="ChannelLayout">
+			Red, green, blue and alpha.
+		</constant>
+		<constant name="PRECISION_8" value="0" enum="Precision">
+			8-bit integers.
+		</constant>
+		<constant name="PRECISION_16" value="1" enum="Precision">
+			16-bit integers.
+		</constant>
+		<constant name="PRECISION_HALF" value="2" enum="Precision">
+			16-bit floating-point numbers.
+		</constant>
+		<constant name="PRECISION_FLOAT" value="3" enum="Precision">
+			32-bit floating-point numbers.
+		</constant>
+	</constants>
+</class>

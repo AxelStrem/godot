@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="SceneInstantiationPlan" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		The nodes a [PackedScene] is about to create.
+	</brief_description>
+	<description>
+		Built by a [PackedScene] before any node exists, when a script in the scene defines [code]_customize_scene_instantiation(plan_node)[/code]. The script receives its own part of the plan as a [SceneInstantiationPlanNode].
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_root_node" qualifiers="const">
+			<return type="SceneInstantiationPlanNode" />
+			<description>
+				Returns the root of the plan.
+			</description>
+		</method>
+		<method name="get_root_plan_id" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the ID of the root of the plan.
+			</description>
+		</method>
+	</methods>
+</class>

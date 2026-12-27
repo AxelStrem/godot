@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="TentacleCluster" inherits="MultiMeshInstance3D" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Draws many tentacles as one [MultiMesh].
+	</brief_description>
+	<description>
+		Draws all tentacles of one region of the world in a single draw call. Each is an instance of a straight strip, which the material's shader bends and turns to the camera. The node makes its own [member MultiMeshInstance3D.multimesh].
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="add_tentacle">
+			<return type="void" />
+			<param index="0" name="id" type="int" />
+			<param index="1" name="start" type="Vector3" />
+			<param index="2" name="end" type="Vector3" />
+			<param index="3" name="born_at" type="float" />
+			<param index="4" name="thickness" type="float" default="0.3" />
+			<description>
+				Adds a tentacle from [param start] to [param end] under [param id]. [param born_at] and [param thickness] are passed to the shader.
+			</description>
+		</method>
+		<method name="add_tentacle_no_sync">
+			<return type="void" />
+			<param index="0" name="id" type="int" />
+			<param index="1" name="start" type="Vector3" />
+			<param index="2" name="end" type="Vector3" />
+			<param index="3" name="born_at" type="float" />
+			<param index="4" name="thickness" type="float" default="0.3" />
+			<description>
+				Adds a tentacle as [method add_tentacle] does, but does not show it until [method sync].
+			</description>
+		</method>
+		<method name="clear">
+			<return type="void" />
+			<description>
+				Removes all tentacles.
+			</description>
+		</method>
+		<method name="get_lod" qualifiers="const">
+			<return type="int" enum="TentacleCluster.LODLevel" />
+			<description>
+				Returns the current level of detail.
+			</description>
+		</method>
+		<method name="get_tentacle_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of tentacles.
+			</description>
+		</method>
+		<method name="has_tentacle" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="id" type="int" />
+			<description>
+				Returns [code]true[/code] if there is a tentacle with the given [param id].
+			</description>
+		</method>
+		<method name="remove_tentacle">
+			<return type="void" />
+			<param index="0" name="id" type="int" />
+			<description>
+				Removes the tentacle with the given [param id].
+			</description>
+		</method>
+		<method name="remove_tentacle_no_sync">
+			<return type="void" />
+			<param index="0" name="id" type="int" />
+			<description>
+				Removes a tentacle as [method remove_tentacle] does, but goes on showing it until [method sync].
+			</description>
+		</method>
+		<method name="set_lod">
+			<return type="void" />
+			<param index="0" name="lod" type="int" enum="TentacleCluster.LODLevel" />
+			<description>
+				Sets the level of detail, which is the number of segments in each tentacle.
+			</description>
+		</method>
+		<method name="set_origin">
+			<return type="void" />
+			<param index="0" name="origin" type="Vector3" />
+			<description>
+				Sets the center of the region this cluster covers.
+			</description>
+		</method>
+		<method name="sync">
+			<return type="void" />
+			<description>
+				Shows all changes made since the last call. Use it once after several changes, which is faster than showing each.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="cast_shadow" type="int" setter="set_cast_shadows_setting" getter="get_cast_shadows_setting" overrides="GeometryInstance3D" enum="GeometryInstance3D.ShadowCastingSetting" default="0" />
+	</members>
+	<constants>
+		<constant name="LOD_HIGH" value="0" enum="LODLevel">
+			96 segments.
+		</constant>
+		<constant name="LOD_MEDIUM" value="1" enum="LODLevel">
+			48 segments.
+		</constant>
+		<constant name="LOD_LOW" value="2" enum="LODLevel">
+			16 segments.
+		</constant>
+		<constant name="LOD_VERY_LOW" value="3" enum="LODLevel">
+			8 segments.
+		</constant>
+		<constant name="LOD_CULLED" value="4" enum="LODLevel">
+			The cluster is hidden.
+		</constant>
+	</constants>
+</class>
