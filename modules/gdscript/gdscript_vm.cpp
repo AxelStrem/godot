@@ -36,8 +36,12 @@
 #include "core/object/class_db.h"
 #include "core/os/os.h"
 #include "core/profiling/profiling.h"
+#include "core/templates/safe_refcount.h"
 #include "core/variant/container_type_validate.h"
 #include "core/variant/type_helpers.h"
+
+// The signature cached by OPCODE_OPERATOR is accessed atomically in the bytecode.
+SAFE_NUMERIC_TYPE_PUN_GUARANTEES(uint32_t)
 
 #ifdef DEBUG_ENABLED
 
@@ -725,14 +729,17 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
 				GET_VARIANT_PTR(b, 1);
 				GET_VARIANT_PTR(dst, 2);
 				// Compute signatures (types of operands) so it can be optimized when matching.
-				uint32_t op_signature = _code_ptr[ip + 5];
+				// Other threads may be running this same operator, so the signature is what publishes the cached
+				// return type and function: once it's seen here, both are guaranteed to be readable.
+				SafeNumeric<uint32_t> *cached_signature = reinterpret_cast<SafeNumeric<uint32_t> *>(&_code_ptr[ip + 5]);
+				uint32_t op_signature = cached_signature->get();
 				uint32_t actual_signature = (a->get_type() << 8) | (b->get_type());
 
 #ifdef DEBUG_ENABLED
 				if (op == Variant::OP_DIVIDE || op == Variant::OP_MODULE) {
 					// Don't optimize division and modulo since there's not check for division by zero with validated calls.
 					op_signature = 0xFFFF;
-					_code_ptr[ip + 5] = op_signature;
+					cached_signature->set(op_signature);
 				}
 #endif
 
@@ -757,11 +764,12 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
 						op_func(a, b, dst);
 
 						// Check again in case another thread already set it.
-						if (_code_ptr[ip + 5] == 0) {
-							_code_ptr[ip + 5] = actual_signature;
+						if (cached_signature->get() == 0) {
 							_code_ptr[ip + 6] = static_cast<int>(ret_type);
 							Variant::ValidatedOperatorEvaluator *tmp = reinterpret_cast<Variant::ValidatedOperatorEvaluator *>(&_code_ptr[ip + 7]);
 							*tmp = op_func;
+							// Must come last, as the optimized path reads the above without locking.
+							cached_signature->set(actual_signature);
 						}
 					}
 					initializer_mutex.unlock();
