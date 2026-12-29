@@ -210,6 +210,7 @@ bool GranuleState::fill(const Vec3d *p_vertices, int32_t p_vertex_count, const i
 	struct Crossing {
 		int32_t next;
 		int32_t change;
+		int32_t triangle;
 		double height;
 	};
 	struct Lines {
@@ -268,7 +269,7 @@ bool GranuleState::fill(const Vec3d *p_vertices, int32_t p_vertex_count, const i
 					}
 					// Seen from above, a triangle facing up runs clockwise in x and z.
 					int32_t &column = r_lines.columns[x * count_z + z];
-					r_lines.crossings.push_back({ column, side ? -1 : 1, height });
+					r_lines.crossings.push_back({ column, side ? -1 : 1, t, height });
 					column = r_lines.crossings.size() - 1;
 				}
 			}
@@ -339,6 +340,37 @@ bool GranuleState::fill(const Vec3d *p_vertices, int32_t p_vertex_count, const i
 				return (p_points >> 12 & p_next_points & 0x000f000f000f000f) != 0;
 		}
 	};
+	// Which of the 27 cells around one the material leads to from it without leaving
+	// them, as bits: x goes up fastest and z slowest, and the cell itself is 13.
+	const auto get_reached = [&](const int32_t *p_cell) {
+		uint64_t points[27];
+		for (int i = 0; i < 27; i++) {
+			const int32_t x = p_cell[0] + i % 3 - 1;
+			const int32_t y = p_cell[1] + i / 3 % 3 - 1;
+			const int32_t z = p_cell[2] + i / 9 - 1;
+			points[i] = is_cell(x, y, z) ? get_points_inside(x, y, z) : 0;
+		}
+		uint32_t reached = 1 << 13;
+		int open[27] = { 13 };
+		for (int from = 0, to = 1; from < to; from++) {
+			const int i = open[from];
+			const int places[3] = { i % 3, i / 3 % 3, i / 9 };
+			const int strides[3] = { 1, 3, 9 };
+			for (int d = 0; d < 6; d++) {
+				const int axis = d / 2;
+				const bool is_up = d % 2 == 0;
+				if (places[axis] == (is_up ? 2 : 0)) {
+					continue;
+				}
+				const int next = i + (is_up ? strides[axis] : -strides[axis]);
+				if (!(reached >> next & 1) && is_open_between(points[is_up ? i : next], points[is_up ? next : i], axis)) {
+					reached |= 1 << next;
+					open[to++] = next;
+				}
+			}
+		}
+		return reached;
+	};
 	struct Candidate {
 		int32_t cell[3];
 	};
@@ -371,38 +403,11 @@ bool GranuleState::fill(const Vec3d *p_vertices, int32_t p_vertex_count, const i
 	for (int inside = 64; inside >= MIN_POINTS_INSIDE; inside--) {
 		for (const Candidate &candidate : candidates[inside]) {
 			const int32_t *cell = candidate.cell;
-			// The cells around, x going up fastest and z slowest.
-			uint64_t points[27];
-			for (int i = 0; i < 27; i++) {
-				const int32_t x = cell[0] + i % 3 - 1;
-				const int32_t y = cell[1] + i / 3 % 3 - 1;
-				const int32_t z = cell[2] + i / 9 - 1;
-				points[i] = is_cell(x, y, z) ? get_points_inside(x, y, z) : 0;
-			}
-			bool reached[27] = {};
-			int open[27] = { 13 };
-			reached[13] = true;
-			for (int from = 0, to = 1; from < to; from++) {
-				const int i = open[from];
-				const int places[3] = { i % 3, i / 3 % 3, i / 9 };
-				const int strides[3] = { 1, 3, 9 };
-				for (int d = 0; d < 6; d++) {
-					const int axis = d / 2;
-					const bool is_up = d % 2 == 0;
-					if (places[axis] == (is_up ? 2 : 0)) {
-						continue;
-					}
-					const int next = i + (is_up ? strides[axis] : -strides[axis]);
-					if (!reached[next] && is_open_between(points[is_up ? i : next], points[is_up ? next : i], axis)) {
-						reached[next] = true;
-						open[to++] = next;
-					}
-				}
-			}
+			const uint32_t reached = get_reached(cell);
 			bool is_joined = true;
 			for (int d = 0; d < BOND_COUNT && is_joined; d++) {
 				const int32_t *direction = BOND_DIRECTIONS[d];
-				is_joined = reached[13 + direction[0] + direction[1] * 3 + direction[2] * 9] || !is_filled(cell[0] + direction[0], cell[1] + direction[1], cell[2] + direction[2]);
+				is_joined = (reached >> (13 + direction[0] + direction[1] * 3 + direction[2] * 9) & 1) || !is_filled(cell[0] + direction[0], cell[1] + direction[1], cell[2] + direction[2]);
 			}
 			if (is_joined) {
 				filled[get_cell_number(cell[0], cell[1], cell[2])] = true;
@@ -412,14 +417,21 @@ bool GranuleState::fill(const Vec3d *p_vertices, int32_t p_vertex_count, const i
 
 	// Where the mesh is thinner still and nothing near is filled, the cells it
 	// passes through are taken.
-	sample_triangles<true>(p_vertices, p_triangles, p_triangle_count, p_spacing * 0.5, [&](int32_t p_triangle, double p_u, double p_v, double p_area) {
+	const auto get_surface_cell = [&](int32_t p_triangle, double p_u, double p_v, int32_t *r_cell) {
 		const Vec3d &a = p_vertices[p_triangles[p_triangle * 3]];
 		const Vec3d ab = p_vertices[p_triangles[p_triangle * 3 + 1]] - a;
 		const Vec3d ac = p_vertices[p_triangles[p_triangle * 3 + 2]] - a;
 		const Vec3d place = a + ab * p_u + ac * p_v - ab.cross(ac).normalized() * (p_spacing * 0.05) - low;
-		const int32_t x = CLAMP(int32_t(place.x / cell_size.x), 0, dims[0] - 1);
-		const int32_t y = CLAMP(int32_t(place.y / cell_size.y), 0, dims[1] - 1);
-		const int32_t z = CLAMP(int32_t(place.z / cell_size.z), 0, dims[2] - 1);
+		r_cell[0] = CLAMP(int32_t(place.x / cell_size.x), 0, dims[0] - 1);
+		r_cell[1] = CLAMP(int32_t(place.y / cell_size.y), 0, dims[1] - 1);
+		r_cell[2] = CLAMP(int32_t(place.z / cell_size.z), 0, dims[2] - 1);
+	};
+	sample_triangles<true>(p_vertices, p_triangles, p_triangle_count, p_spacing * 0.5, [&](int32_t p_triangle, double p_u, double p_v, double p_area) {
+		int32_t cell[3];
+		get_surface_cell(p_triangle, p_u, p_v, cell);
+		const int32_t x = cell[0];
+		const int32_t y = cell[1];
+		const int32_t z = cell[2];
 		if (is_filled(x, y, z)) {
 			return;
 		}
@@ -430,6 +442,259 @@ bool GranuleState::fill(const Vec3d *p_vertices, int32_t p_vertex_count, const i
 		}
 		filled[get_cell_number(x, y, z)] = true;
 	});
+
+	// Both of these leave cells empty right under a limb, next to a thick place or
+	// to a filled cell, and what is above them would fall through the body. So
+	// granules that the material leads to from each other are tied together by the
+	// cells between them. Parts of the mesh that are separate stay so: a cell only
+	// ties what one part passes through that passes through the cell too.
+	LocalVector<int32_t> part_of_vertex;
+	part_of_vertex.resize_uninitialized(p_vertex_count);
+	for (int32_t i = 0; i < p_vertex_count; i++) {
+		part_of_vertex[i] = i;
+	}
+	const auto get_part = [&](int32_t p_vertex) {
+		while (part_of_vertex[p_vertex] != p_vertex) {
+			part_of_vertex[p_vertex] = part_of_vertex[part_of_vertex[p_vertex]];
+			p_vertex = part_of_vertex[p_vertex];
+		}
+		return p_vertex;
+	};
+	for (int32_t i = 0; i < p_triangle_count * 3; i++) {
+		part_of_vertex[get_part(p_triangles[i])] = get_part(p_triangles[i - i % 3]);
+	}
+	bool has_parts = false;
+	for (int32_t i = 0; i < p_triangle_count && !has_parts; i++) {
+		has_parts = get_part(p_triangles[i * 3]) != get_part(p_triangles[0]);
+	}
+	// Which parts pass through each cell, or have it inside if none does.
+	struct Passing {
+		int32_t next;
+		int32_t part;
+	};
+	LocalVector<Passing> passing;
+	LocalVector<int32_t> first_passing;
+	const auto is_passing = [&](int32_t p_cell, int32_t p_part) {
+		int32_t i = first_passing[p_cell];
+		while (i != -1 && passing[i].part != p_part) {
+			i = passing[i].next;
+		}
+		return i != -1;
+	};
+	const auto find_passing = [&]() {
+		first_passing.resize_uninitialized(filled.size());
+		for (int32_t &first : first_passing) {
+			first = -1;
+		}
+		sample_triangles<true>(p_vertices, p_triangles, p_triangle_count, p_spacing * 0.25, [&](int32_t p_triangle, double p_u, double p_v, double p_area) {
+			int32_t place[3];
+			get_surface_cell(p_triangle, p_u, p_v, place);
+			const int32_t cell = get_cell_number(place[0], place[1], place[2]);
+			const int32_t part = get_part(p_triangles[p_triangle * 3]);
+			if (!is_passing(cell, part)) {
+				passing.push_back({ first_passing[cell], part });
+				first_passing[cell] = passing.size() - 1;
+			}
+		});
+		for (int32_t column = 0; column < int32_t(centers.columns.size()) && has_parts; column++) {
+			for (int32_t y = 0; y < dims[1]; y++) {
+				const int32_t cell = get_cell_number(column / dims[2], y, column % dims[2]);
+				if (!filled[cell] || first_passing[cell] != -1) {
+					continue;
+				}
+				const double height = low.y + (y + 0.5) * cell_size.y;
+				for (int32_t i = centers.columns[column]; i != -1; i = centers.crossings[i].next) {
+					const int32_t part = get_part(p_triangles[centers.crossings[i].triangle * 3]);
+					int32_t winding = 0;
+					for (int32_t j = centers.columns[column]; j != -1; j = centers.crossings[j].next) {
+						const Crossing &crossing = centers.crossings[j];
+						winding += crossing.height > height && get_part(p_triangles[crossing.triangle * 3]) == part ? crossing.change : 0;
+					}
+					if (winding > 0 && !is_passing(cell, part)) {
+						passing.push_back({ first_passing[cell], part });
+						first_passing[cell] = passing.size() - 1;
+					}
+				}
+			}
+		}
+	};
+	// Which of the 27 cells around a cell are bonded to it, and to each of them.
+	uint32_t bonded[27] = {};
+	for (int i = 0; i < 27; i++) {
+		for (int d = 0; d < BOND_COUNT; d++) {
+			const int32_t *direction = BOND_DIRECTIONS[d];
+			const int32_t x = i % 3 + direction[0];
+			const int32_t y = i / 3 % 3 + direction[1];
+			const int32_t z = i / 9 + direction[2];
+			if (x >= 0 && y >= 0 && z >= 0 && x < 3 && y < 3 && z < 3) {
+				bonded[i] |= 1 << (x + y * 3 + z * 9);
+			}
+		}
+	}
+	const auto get_neighbor = [&](const int32_t *p_cell, int p_i) {
+		return get_cell_number(p_cell[0] + p_i % 3 - 1, p_cell[1] + p_i / 3 % 3 - 1, p_cell[2] + p_i / 9 - 1);
+	};
+	// Whether the filled cells around one hold together those of them in p_ends.
+	const auto are_tied = [&](uint32_t p_ends, uint32_t p_filled) {
+		uint32_t tied = p_ends & (~p_ends + 1);
+		uint32_t last = 0;
+		while (tied != last && (p_ends & ~tied) != 0) {
+			const uint32_t added = tied & ~last;
+			last = tied;
+			for (int i = 0; i < 27; i++) {
+				if (added >> i & 1) {
+					tied |= bonded[i] & p_filled;
+				}
+			}
+		}
+		return (p_ends & ~tied) == 0;
+	};
+	// Whether a cell is needed to tie those of p_ends that are of one part of the
+	// mesh, and would not tie another part to it. All that is bonded to the cell is
+	// in p_bonded, and p_are_tied says what holds together without it.
+	const auto is_missing = [&](const int32_t *p_cell, uint32_t p_bonded, uint32_t p_ends, auto &&p_are_tied) {
+		if (!has_parts) {
+			return !p_are_tied(p_ends);
+		}
+		for (int32_t p = first_passing[get_cell_number(p_cell[0], p_cell[1], p_cell[2])]; p != -1; p = passing[p].next) {
+			uint32_t own = 0;
+			for (int i = 0; i < 27; i++) {
+				if (p_bonded >> i & 1) {
+					own |= uint32_t(is_passing(get_neighbor(p_cell, i), passing[p].part)) << i;
+				}
+			}
+			if (p_are_tied(own & p_ends)) {
+				continue;
+			}
+			bool is_apart = true;
+			for (int i = 0; i < 27 && is_apart; i++) {
+				if ((p_bonded & ~own) >> i & 1) {
+					is_apart = false;
+					for (int k = 0; k < 27 && !is_apart; k++) {
+						is_apart = (own >> k & 1) && p_are_tied(uint32_t(1) << i | uint32_t(1) << k);
+					}
+				}
+			}
+			if (is_apart) {
+				return true;
+			}
+		}
+		return false;
+	};
+	// Fills all empty cells for which the function is true, given the cell and which
+	// ones around it are filled. All at once, or a ridge would be left standing on
+	// the first one filled under it.
+	const auto fill_missing = [&](auto &&p_function) {
+		LocalVector<int32_t> missing;
+		const bool *filled_r = filled.ptr();
+		int32_t offsets[27];
+		for (int i = 0; i < 27; i++) {
+			offsets[i] = get_cell_number(i % 3 - 1, i / 3 % 3 - 1, i / 9 - 1);
+		}
+		for (int32_t z = 0; z < dims[2]; z++) {
+			for (int32_t y = 0; y < dims[1]; y++) {
+				for (int32_t x = 0; x < dims[0]; x++) {
+					const int32_t number = get_cell_number(x, y, z);
+					if (filled_r[number]) {
+						continue;
+					}
+					const bool is_within = is_cell(x - 1, y - 1, z - 1) && is_cell(x + 1, y + 1, z + 1);
+					uint32_t around = 0;
+					for (int i = 0; i < 27; i++) {
+						around |= uint32_t(is_within ? filled_r[number + offsets[i]] : is_filled(x + i % 3 - 1, y + i / 3 % 3 - 1, z + i / 9 - 1)) << i;
+					}
+					const int32_t cell[3] = { x, y, z };
+					if ((around & bonded[13]) != 0 && p_function(cell, around)) {
+						missing.push_back(number);
+					}
+				}
+			}
+		}
+		for (int32_t number : missing) {
+			filled[number] = true;
+		}
+		return !missing.is_empty();
+	};
+	if (has_parts) {
+		find_passing();
+	}
+	// Only what is near is looked at, as a ridge may be tied to the body at its far
+	// end and nowhere else.
+	const auto is_bridge = [&](const int32_t *p_cell, uint32_t p_around) {
+		const auto are_ends_tied = [&](uint32_t p_ends) {
+			return are_tied(p_ends, p_around);
+		};
+		return !are_ends_tied(p_around & bonded[13]) && is_missing(p_cell, p_around & bonded[13], p_around & bonded[13] & get_reached(p_cell), are_ends_tied);
+	};
+	while (fill_missing(is_bridge)) {
+	}
+	// Limbs so thin that they pass between the points in the cells are found by
+	// their surface, if they are not tied to the rest at all.
+	LocalVector<int32_t> groups;
+	const auto find_groups = [&]() {
+		groups.resize_uninitialized(filled.size());
+		for (int32_t &group : groups) {
+			group = -1;
+		}
+		int32_t group_count = 0;
+		LocalVector<Candidate> open;
+		for (int32_t z = 0; z < dims[2]; z++) {
+			for (int32_t y = 0; y < dims[1]; y++) {
+				for (int32_t x = 0; x < dims[0]; x++) {
+					const int32_t number = get_cell_number(x, y, z);
+					if (!filled[number] || groups[number] != -1) {
+						continue;
+					}
+					groups[number] = group_count;
+					open.push_back({ { x, y, z } });
+					while (!open.is_empty()) {
+						const Candidate from = open[open.size() - 1];
+						open.resize(open.size() - 1);
+						for (int d = 0; d < BOND_COUNT; d++) {
+							const int32_t *direction = BOND_DIRECTIONS[d];
+							const Candidate to = { { from.cell[0] + direction[0], from.cell[1] + direction[1], from.cell[2] + direction[2] } };
+							if (!is_filled(to.cell[0], to.cell[1], to.cell[2])) {
+								continue;
+							}
+							int32_t &group = groups[get_cell_number(to.cell[0], to.cell[1], to.cell[2])];
+							if (group == -1) {
+								group = group_count;
+								open.push_back(to);
+							}
+						}
+					}
+					group_count++;
+				}
+			}
+		}
+		return group_count;
+	};
+	const auto is_between_groups = [&](const int32_t *p_cell, uint32_t p_around) {
+		if (first_passing[get_cell_number(p_cell[0], p_cell[1], p_cell[2])] == -1) {
+			return false;
+		}
+		return is_missing(p_cell, p_around & bonded[13], p_around & bonded[13], [&](uint32_t p_ends) {
+			int32_t group = -1;
+			for (int i = 0; i < 27; i++) {
+				if (p_ends >> i & 1) {
+					const int32_t other = groups[get_neighbor(p_cell, i)];
+					if (group != -1 && other != group) {
+						return false;
+					}
+					group = other;
+				}
+			}
+			return true;
+		});
+	};
+	while (find_groups() > 1) {
+		if (first_passing.is_empty()) {
+			find_passing();
+		}
+		if (!fill_missing(is_between_groups)) {
+			break;
+		}
+	}
 
 	cells.clear();
 	for (uint32_t i = 0; i < filled.size(); i++) {
