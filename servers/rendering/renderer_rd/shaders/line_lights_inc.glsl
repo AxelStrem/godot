@@ -1,7 +1,7 @@
 // Line lights: a segment of light with a thin tube around it, point-like across its axis.
 //
-// The segment lies along `direction`, centred on `position`; `size` is half its length and
-// `cone_attenuation` the tube's radius. `color` is the intensity per metre of the segment.
+// The segment lies along `direction`, centered on `position`; `size` is half its length and
+// `cone_attenuation` the tube's radius. `color` is the intensity per meter of the segment.
 //
 // Diffuse is the exact clamped-cosine integral over the segment, clipped to the surface's horizon.
 // It is written as a vector irradiance F, so that N.F is the irradiance and light_compute() sees an
@@ -18,12 +18,12 @@
 #include "line_lights_common_inc.glsl"
 
 #ifndef SHADOWS_DISABLED
-// The shadow is an omni light's dual paraboloid, rendered from the segment's centre: hard and slightly
+// The shadow is an omni light's dual paraboloid, rendered from the segment's center: hard and slightly
 // wrong near the ends of a long light, as an area light's is near its edges, but enough to stop light
 // passing through walls. The offset to the +Z paraboloid is in `area_height.yz`, as `direction` holds
 // the axis; it is zero when the emission wedge leaves nothing on the +Z side and only the -Z half was
-// drawn, and the lookup then mirrors into it as an area light's does. Depth is normalised to the range
-// from the centre, the range plus half the length (LightStorage::_fill_line_light_shadow_data()).
+// drawn, and the lookup then mirrors into it as an area light's does. Depth is normalized to the range
+// from the center, the range plus half the length (LightStorage::_fill_line_light_shadow_data()).
 half line_light_shadow(uint idx, vec3 vertex, hvec3 normal) {
 	if (line_lights.data[idx].shadow_opacity <= 0.001) {
 		return half(1.0);
@@ -57,7 +57,7 @@ half line_light_shadow(uint idx, vec3 vertex, hvec3 normal) {
 #endif
 
 // The specular lobe integrated over the segment from `p_a` to `p_b`, both relative to the shaded point,
-// for a segment of unit intensity per metre (Heitz and Hill 2017, "Real-Time Line- and Disk-Light Shading
+// for a segment of unit intensity per meter (Heitz and Hill 2017, "Real-Time Line- and Disk-Light Shading
 // with Linearly Transformed Cosines"). The area light's LTC tables turn the GGX lobe into a clamped
 // cosine, where a line has a closed form; the segment is a thin tube, its width scaled as the transform
 // scales it. `r_fresnel` gets the tables' Fresnel terms, as ltc_evaluate_specular() gives them.
@@ -108,7 +108,7 @@ float line_light_ltc(vec3 p_normal, vec3 p_eye_vec, float p_roughness, vec3 p_a,
 	float d2 = d * d;
 	float f_po = (l_b / (d * (d2 + l_b * l_b)) + atan(l_b / d) / d2) - (l_a / (d * (d2 + l_a * l_a)) + atan(l_a / d) / d2);
 	float f_wt = (l_b * l_b / (d * (d2 + l_b * l_b))) - (l_a * l_a / (d * (d2 + l_a * l_a)));
-	// The paper's integral is per unit of the tube's radius, and a tube of unit intensity per metre is
+	// The paper's integral is per unit of the tube's radius, and a tube of unit intensity per meter is
 	// half a unit of radiance-radius: hence 2 pi, where the diffuse equivalent would be pi.
 	return max(width * (f_po * po.y + f_wt * wt.y) / (2.0 * M_PI), 0.0);
 }

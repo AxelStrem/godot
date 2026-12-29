@@ -167,7 +167,7 @@ bool RenderingLightCuller::_prepare_light(const RendererSceneCull::Instance &p_i
 			lsource.range = RSG::light_storage->light_get_param(p_instance.base, RSE::LIGHT_PARAM_RANGE);
 			break;
 		case RSE::LIGHT_LINE:
-			// Its shadow is an omni light's from the segment's centre, which reaches half the length further.
+			// Its shadow is an omni light's from the segment's center, which reaches half the length further.
 			lsource.type = LightSource::ST_OMNI;
 			lsource.range = RSG::light_storage->light_get_param(p_instance.base, RSE::LIGHT_PARAM_RANGE) + RSG::light_storage->light_line_get_length(p_instance.base) * 0.5;
 			break;

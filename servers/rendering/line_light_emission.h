@@ -34,7 +34,7 @@
 #include "core/math/vector4.h"
 
 // A line light's emission can be limited to a wedge around its axis and to an angle beyond its ends.
-// The wedge is `p_emission_angle` degrees wide around the segment's axis (local X), centred on local -Z
+// The wedge is `p_emission_angle` degrees wide around the segment's axis (local X), centered on local -Z
 // as an area light faces. Beyond the ends, light leaving at more than `p_end_angle` degrees from the
 // plane perpendicular to the axis is cut. Both edges fade over `p_softness` degrees inside them, so the
 // bounds of the lit region are the angles themselves. The scene node, the renderer, GI and the
@@ -75,7 +75,7 @@ inline AABB get_local_aabb(float p_length, float p_radius, float p_range, float 
 	return AABB(from, to - from);
 }
 
-// A line light's shadow is a dual paraboloid from the segment's centre, its first half facing -Z. A
+// A line light's shadow is a dual paraboloid from the segment's center, its first half facing -Z. A
 // wedge of 180 degrees or less is bounded by the plane through the axis and local X and Y, so it lights
 // nothing on the +Z side, and the second half need not be drawn (the soft edge lies inside the angle).
 inline bool shadow_needs_back_half(float p_emission_angle) {

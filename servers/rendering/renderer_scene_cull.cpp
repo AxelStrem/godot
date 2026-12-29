@@ -2409,7 +2409,7 @@ void RendererSceneCull::_light_instance_setup_directional_shadow(int p_shadow_in
 	}
 }
 
-// A line light's shadow is an omni light's dual paraboloid from the segment's centre, so it reaches half the
+// A line light's shadow is an omni light's dual paraboloid from the segment's center, so it reaches half the
 // length further than the range, and needs only the -Z half when its emission wedge leaves +Z unlit.
 real_t RendererSceneCull::_line_light_shadow_extent(RID p_light) const {
 	return RSG::light_storage->light_get_type(p_light) == RSE::LIGHT_LINE ? RSG::light_storage->light_line_get_length(p_light) * 0.5 : 0.0;
@@ -2433,7 +2433,7 @@ bool RendererSceneCull::_light_instance_update_shadow(Instance *p_instance, cons
 	switch (RSG::light_storage->light_get_type(p_instance->base)) {
 		case RSE::LIGHT_DIRECTIONAL: {
 		} break;
-		case RSE::LIGHT_LINE: // An omni light's shadow, in either mode, from the segment's centre.
+		case RSE::LIGHT_LINE: // An omni light's shadow, in either mode, from the segment's center.
 		case RSE::LIGHT_OMNI: {
 			RSE::LightOmniShadowMode shadow_mode = RSG::light_storage->light_omni_get_shadow_mode(p_instance->base);
 			const int paraboloid_count = _line_light_shadow_paraboloid_count(p_instance->base);
@@ -3625,7 +3625,7 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
 				Vector2 vp_half_extents = p_camera_data->main_projection.get_viewport_half_extents();
 
 				switch (RSG::light_storage->light_get_type(ins->base)) {
-					case RSE::LIGHT_LINE: // Its shadow is an omni light's, from the segment's centre.
+					case RSE::LIGHT_LINE: // Its shadow is an omni light's, from the segment's center.
 					case RSE::LIGHT_OMNI: {
 						float radius = RSG::light_storage->light_get_param(ins->base, RSE::LIGHT_PARAM_RANGE) + _line_light_shadow_extent(ins->base);
 

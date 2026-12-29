@@ -9,10 +9,10 @@
 //
 // The integral is returned divided by the length: the average of 1 / r^2 over the segment, which
 // tends to 1 / d^2 far away and is an omni light's attenuation at length 0. Multiplied by the
-// light's whole intensity rather than its intensity per metre, it stays on the scale the callers'
+// light's whole intensity rather than its intensity per meter, it stays on the scale the callers'
 // cut-offs expect, however short the line.
 //
-// `p_to_center` runs from the point to the segment's centre and `p_half_axis` from the centre to one
+// `p_to_center` runs from the point to the segment's center and `p_half_axis` from the center to one
 // end. The range window and the decay follow line_lights_inc.glsl: an omni light's window at the
 // nearest point of the segment, and the inverse square bent by the decay relative to 2. Returns the
 // attenuation, and in `r_to_closest` the vector from the point to the nearest point of the segment,
@@ -46,7 +46,7 @@ float line_light_point_attenuation(vec3 p_to_center, vec3 p_half_axis, float p_t
 	float h_eff = max(h, max(p_tube_radius, 0.0001));
 	// atan(x_b / h) - atan(x_a / h) as one atan, which stays exact for a segment much shorter than h.
 	float angle = atan((x_b - x_a) * h_eff, h_eff * h_eff + x_a * x_b);
-	// At length 0 the average is the value at the centre, 1 / (h^2 + x^2).
+	// At length 0 the average is the value at the center, 1 / (h^2 + x^2).
 	float average = half_length > 1e-6 ? angle / (h_eff * 2.0 * half_length) : 1.0 / (h_eff * h_eff + x_center * x_center);
 
 	return average * window * pow(max(d_near, 0.0001), 2.0 - p_decay);
@@ -71,7 +71,7 @@ float line_light_emission(vec3 p_from_axis, float p_h, float p_x_near, float p_d
 	return emission;
 }
 
-// The same for callers that hold the segment as its centre and half-axis, as line_light_point_attenuation() does.
+// The same for callers that hold the segment as its center and half-axis, as line_light_point_attenuation() does.
 float line_light_point_emission(vec3 p_to_center, vec3 p_half_axis, vec3 p_facing, vec4 p_cones) {
 	if (p_cones.x < -1.5 && p_cones.w > 1.5) {
 		return 1.0;

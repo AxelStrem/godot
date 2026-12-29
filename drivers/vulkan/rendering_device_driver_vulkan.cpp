@@ -7133,7 +7133,7 @@ void RenderingDeviceDriverVulkan::on_device_lost() const {
 	__try {
 		vkres = device_functions.GetDeviceFaultInfoEXT(vk_device, &fault_counts, nullptr);
 	} __except (1 /* EXCEPTION_EXECUTE_HANDLER */) {
-		_err_print_error(FUNCTION_STR, __FILE__, __LINE__, "GetDeviceFaultInfoEXT crashed (SEH exception). Driver is unable to provide fault info after device loss.");
+		_err_print_error(FUNCTION_STR, __FILE__, __LINE__, "GetDeviceFaultInfoEXT crashed (structured exception). Driver is unable to provide fault info after device loss.");
 		return;
 	}
 #else
