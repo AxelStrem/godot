@@ -1,8 +1,8 @@
 // Line lights in the lightmapper: a segment of light with a thin tube around it.
 //
-// The maths is the diffuse part of servers/rendering/renderer_rd/shaders/line_lights_inc.glsl, so a
-// baked line light matches the real-time one. The segment lies along `p_axis`, centred on
-// `p_center`. The result is the vector irradiance F of a segment of unit intensity per metre,
+// The math is the diffuse part of servers/rendering/renderer_rd/shaders/line_lights_inc.glsl, so a
+// baked line light matches the real-time one. The segment lies along `p_axis`, centered on
+// `p_center`. The result is the vector irradiance F of a segment of unit intensity per meter,
 // clipped to the surface's horizon: N.F is the irradiance, before the range window and the decay.
 
 // Clips the segment to the part above the surface at `p_position`, in coordinates along the axis

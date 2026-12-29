@@ -215,7 +215,7 @@ bool compute_light_vector(uint light, vec3 pos, out float attenuation, out vec3 
 		attenuation = 1.0;
 
 	} else if (lights.data[light].type == LIGHT_TYPE_LINE) {
-		// area_width holds the half-axis in cells, and its w the tube's radius in metres. The light is
+		// area_width holds the half-axis in cells, and its w the tube's radius in meters. The light is
 		// taken from the nearest point of the segment.
 		vec3 to_closest;
 		attenuation = line_light_point_attenuation((lights.data[light].position - pos) * params.cell_size, lights.data[light].area_width.xyz * params.cell_size, lights.data[light].area_width.w, 1.0 / (lights.data[light].radius * params.cell_size), lights.data[light].attenuation, to_closest);

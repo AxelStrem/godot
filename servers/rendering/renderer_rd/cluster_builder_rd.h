@@ -338,7 +338,7 @@ public:
 
 			cluster_count_by_type[ELEMENT_TYPE_SPOT_LIGHT]++;
 		} else if (p_type == LIGHT_TYPE_LINE) {
-			// The light's bounds, centred on the transform's origin: p_area_size holds their half-size
+			// The light's bounds, centered on the transform's origin: p_area_size holds their half-size
 			// along local X and Y, and p_spot_aperture along Z (LightStorage::_get_line_light_cluster_box()).
 			Vector3 scale = Vector3(p_area_size.x, p_area_size.y, p_spot_aperture);
 			_add_line_light_box(e, xform, scale);

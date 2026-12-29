@@ -2838,7 +2838,7 @@ void RenderForwardClustered::_render_shadow_pass(RID p_light, RID p_shadow_atlas
 
 		zfar = light_storage->light_get_param(base, RSE::LIGHT_PARAM_RANGE);
 
-		// A line light's shadow is an omni light's, in either mode, drawn from the segment's centre.
+		// A line light's shadow is an omni light's, in either mode, drawn from the segment's center.
 		const bool is_line = light_storage->light_get_type(base) == RSE::LIGHT_LINE;
 		if (is_line) {
 			zfar += light_storage->light_line_get_length(base) * 0.5;

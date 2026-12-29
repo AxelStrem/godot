@@ -405,7 +405,7 @@ void GI::sdfgi_reset() {
 // SDFGI and VoxelGI light a line light from its whole segment (line_lights_common_inc.glsl).
 // `p_axis` is the light's local X axis in the space of its position; the half-axis goes in `area_width`
 // and the tube's radius in its fourth component. The shaders average the light over the segment, so
-// the energy is the whole line's: as given when the light normalizes it, and its intensity per metre
+// the energy is the whole line's: as given when the light normalizes it, and its intensity per meter
 // times the length when it does not, as the forward renderer reads it. Physical units convert it from
 // power to intensity as for an omni light.
 // The emission limits go in `direction`, `p_facing` being the light's local -Z in the same space, and in

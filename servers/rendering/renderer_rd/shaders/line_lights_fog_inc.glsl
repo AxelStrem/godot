@@ -9,8 +9,8 @@ layout(set = 0, binding = 22, std430) restrict readonly buffer LineLights {
 line_lights;
 
 // The shadow, looked up as the omni lights' in volumetric_fog_process.glsl. It is an omni light's dual
-// paraboloid from the segment's centre, the offset to its +Z half in `area_height.yz` (zero when only the
-// -Z half is drawn) and its depth normalised to the range plus half the length; see line_lights_inc.glsl.
+// paraboloid from the segment's center, the offset to its +Z half in `area_height.yz` (zero when only the
+// -Z half is drawn) and its depth normalized to the range plus half the length; see line_lights_inc.glsl.
 float fog_line_light_shadow(uint p_index, vec3 p_view_pos) {
 	if (line_lights.data[p_index].shadow_opacity <= 0.001) {
 		return 1.0;
@@ -68,7 +68,7 @@ vec3 fog_line_lights(uint p_cluster_offset, uint p_cluster_z, vec3 p_view_pos) {
 				continue;
 			}
 
-			// The colour is the intensity per metre, and the attenuation an average over the length.
+			// The colour is the intensity per meter, and the attenuation an average over the length.
 			attenuation *= fog_line_light_shadow(light_index, p_view_pos);
 			total += line_lights.data[light_index].color * (2.0 * line_lights.data[light_index].size) * attenuation * henyey_greenstein(dot(safe_normalize(to_closest), safe_normalize(p_view_pos)), params.phase_g) * line_lights.data[light_index].volumetric_fog_energy;
 		}

@@ -33,7 +33,7 @@
 #include "scene/3d/light_3d.h"
 
 // A light along a segment, point-like across it: a fluorescent tube, a neon strip, a laser.
-// The segment lies along the node's local X axis, centred on its origin.
+// The segment lies along the node's local X axis, centered on its origin.
 class LineLight3D : public Light3D {
 	GDCLASS(LineLight3D, Light3D);
 

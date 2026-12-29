@@ -31,10 +31,9 @@
 // The line light's part of LightStorage, kept apart from light_storage.cpp so that the fork's diff
 // against upstream there stays a handful of hooks.
 
-#include "light_storage.h"
-
 #include "servers/rendering/line_light_emission.h"
 #include "servers/rendering/renderer_rd/renderer_scene_render_rd.h"
+#include "servers/rendering/renderer_rd/storage_rd/light_storage.h"
 
 using namespace RendererRD;
 
@@ -174,8 +173,8 @@ AABB LightStorage::_get_line_light_aabb(const Light *p_light) const {
 }
 
 void LightStorage::_get_line_light_cluster_box(const Light *p_light, Transform3D &r_transform, Vector2 &r_half_size_xy, float &r_half_size_z) const {
-	// The cluster box is the light's bounds, which are not centred on it once its emission is limited.
-	// The cluster builder takes the box's centre in the transform and its half-size in the area size and
+	// The cluster box is the light's bounds, which are not centered on it once its emission is limited.
+	// The cluster builder takes the box's center in the transform and its half-size in the area size and
 	// the spot aperture (ClusterBuilderRD::add_light()); lights ignore scale.
 	AABB box = _get_line_light_aabb(p_light);
 	r_transform.origin += r_transform.basis.orthonormalized().xform(box.get_center());
@@ -185,8 +184,8 @@ void LightStorage::_get_line_light_cluster_box(const Light *p_light, Transform3D
 }
 
 void LightStorage::_fill_line_light_data(LightData &r_light_data, const Light *p_light, const Transform3D &p_light_transform, const Transform3D &p_inverse_transform) {
-	// The segment lies along the light's local X axis, centred on its origin; lights ignore scale.
-	// `position` already holds the centre in view space, and the shader reads:
+	// The segment lies along the light's local X axis, centered on its origin; lights ignore scale.
+	// `position` already holds the center in view space, and the shader reads:
 	//   direction            the segment's axis, a unit vector in view space,
 	//   size                 half the segment's length,
 	//   inv_spot_attenuation the tube's radius (`cone_attenuation` in the shader).
@@ -214,7 +213,7 @@ void LightStorage::_fill_line_light_data(LightData &r_light_data, const Light *p
 	r_light_data.cos_spot_angle = cones.w;
 
 	if (p_light->line_normalize_energy) {
-		// The colour is the intensity per metre of the segment. Spreading the light's energy over its
+		// The colour is the intensity per meter of the segment. Spreading the light's energy over its
 		// length keeps the total the same at any length, and matches an omni light far away.
 		r_light_data.color[0] /= length;
 		r_light_data.color[1] /= length;
@@ -223,7 +222,7 @@ void LightStorage::_fill_line_light_data(LightData &r_light_data, const Light *p
 }
 
 void LightStorage::_fill_line_light_shadow_data(LightData &r_light_data, const Light *p_light, const Transform3D &p_light_transform, const Transform3D &p_inverse_transform, const Rect2 &p_atlas_rect, const Vector2i &p_omni_offset) {
-	// An omni light's dual paraboloid, rendered from the segment's centre (line_lights_inc.glsl).
+	// An omni light's dual paraboloid, rendered from the segment's center (line_lights_inc.glsl).
 	Transform3D proj = (p_inverse_transform * p_light_transform).inverse();
 	RendererRD::MaterialStorage::store_transform(proj, r_light_data.shadow_matrix);
 
