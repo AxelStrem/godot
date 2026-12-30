@@ -418,6 +418,7 @@ Dictionary GranuleBody::settle(const Array &p_others, const Dictionary &p_option
 	result["status"] = SETTLE_FAILED;
 	result["steps"] = 0;
 	result["time"] = 0.0;
+	result["torn"] = false;
 	ERR_FAIL_COND_V_MSG(!_is_ready(), result, "This GranuleBody is empty. Make one with GranuleBody.create().");
 
 	GranuleSettler settler;
@@ -520,7 +521,12 @@ Dictionary GranuleBody::settle(const Array &p_others, const Dictionary &p_option
 	result["status"] = SettleStatus(status);
 	result["steps"] = settler.steps;
 	result["time"] = settler.time;
-	ERR_FAIL_COND_V_MSG(status == GranuleSettler::STATUS_FAILED, result, "This GranuleBody was torn apart while settling, and is left as it was. It may begin too deep inside another body, or be pressed too fast or too far.");
+	result["torn"] = status == GranuleSettler::STATUS_FAILED;
+	if (status == GranuleSettler::STATUS_FAILED) {
+		// Not an error: it depends on the shape and the motion, which a caller cannot
+		// check beforehand, and the result tells it.
+		print_verbose("This GranuleBody was torn apart while settling, and is left as it was. It may begin too deep inside another body, or be pressed too fast or too far.");
+	}
 	return result;
 }
 
