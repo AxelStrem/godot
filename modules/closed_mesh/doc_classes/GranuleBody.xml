@@ -181,7 +181,7 @@
 				- [code]max_time[/code]: The longest time to simulate, [code]0.6[/code] seconds by default.
 				- [code]calm_speed[/code]: The body is at rest when no granule is faster than this, [code]0.004[/code] meters per second by default.
 				- [code]gravity[/code]: [code]9.81[/code] meters per second squared by default.
-				Returns a dictionary with [code]status[/code], a [enum SettleStatus], the number of [code]steps[/code] taken, and the [code]time[/code] simulated in seconds. If the status is [constant SETTLE_CANCELLED] or [constant SETTLE_FAILED], the body is as it was before.
+				Returns a dictionary with [code]status[/code], a [enum SettleStatus], the number of [code]steps[/code] taken, the [code]time[/code] simulated in seconds, and [code]torn[/code], which is [code]true[/code] if the body was torn apart. If the status is [constant SETTLE_CANCELLED] or [constant SETTLE_FAILED], the body is as it was before.
 				A body that is out of time was still moving a little. This is usual for material that flows, and calling this again goes on from there.
 				The granules and the surface stay between the floor and the lid, whatever the friction. Where they press hard with much friction, the surface is flattened to them, and has less volume by some percent until it is let go.
 				Pressing works down to about half the height. Further than that in one go, or faster than about 0.15 meters per second, shapes get poor and it can fail.
@@ -242,7 +242,7 @@
 			[method cancel] was called. The body is as it was before.
 		</constant>
 		<constant name="SETTLE_FAILED" value="3" enum="SettleStatus">
-			The body was torn apart, or the arguments are wrong. An error says why, and the body is as it was before.
+			The body was torn apart, or the arguments are wrong. The body is as it was before. If it was torn apart, [code]torn[/code] is [code]true[/code] in the result of [method settle], and a message is printed in verbose mode only. If the arguments are wrong, an error says why.
 		</constant>
 	</constants>
 </class>
