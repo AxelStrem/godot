@@ -1939,7 +1939,7 @@ Error GLTFDocument::_parse_meshes(Ref<GLTFState> p_state) {
 						blend_surface_tool->set_skin_weight_count(SurfaceTool::SKIN_8_WEIGHTS);
 					}
 					blend_surface_tool->index();
-					if (generate_tangents) {
+					if (generate_tangents && a.has("TEXCOORD_0")) {
 						blend_surface_tool->generate_tangents(/*split*/ false);
 					}
 					array_copy = blend_surface_tool->commit_to_arrays();
