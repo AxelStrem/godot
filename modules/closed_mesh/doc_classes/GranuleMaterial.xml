@@ -82,6 +82,7 @@
 	<constants>
 		<constant name="TABLE_STIFFNESS" value="0" enum="Table">
 			Young's modulus in pascals, above zero. Soft melted cheese has some hundreds, dough some thousands. The default is [code]10000.0[/code].
+			[method GranuleBody.settle] takes material to have at least 2 times the pressure that the weight of the body makes at its foot, which is the density times gravity times the height, and at least 4 times where the yield stress is below that pressure. This goes above [member max_stiffness] too. So a very soft body sags less than its stiffness says, and how far one that flows spreads is up to the yield stress.
 		</constant>
 		<constant name="TABLE_YIELD_STRESS" value="1" enum="Table">
 			The stress in pascals from which on the material flows and does not spring back. Less makes it spread further. By default it is so high that it never flows.
