@@ -2124,13 +2124,20 @@ void OS_Windows::unset_environment(const String &p_var) const {
 
 String OS_Windows::get_stdin_string(int64_t p_buffer_size) {
 	if (get_stdin_type() == STD_HANDLE_INVALID) {
+		stdin_eof = true;
 		return String();
 	}
 
 	Vector<uint8_t> data;
 	data.resize(p_buffer_size);
 	DWORD count = 0;
-	if (ReadFile(GetStdHandle(STD_INPUT_HANDLE), data.ptrw(), data.size(), &count, nullptr)) {
+	HANDLE handle = GetStdHandle(STD_INPUT_HANDLE);
+	const BOOL success = ReadFile(handle, data.ptrw(), data.size(), &count, nullptr);
+	// `ReadFile` does not set the end-of-file flag of the C stream, so it is tracked here.
+	// A console is not at its end after an empty read: Ctrl+C causes one too, and more input can follow.
+	DWORD conmode = 0;
+	stdin_eof = !success || (count == 0 && !GetConsoleMode(handle, &conmode));
+	if (success) {
 		return String::utf8((const char *)data.ptr(), count).replace("\r\n", "\n").rstrip("\n");
 	}
 

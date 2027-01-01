@@ -36,8 +36,6 @@
 #include "core/os/main_loop.h"
 #include "core/os/os.h"
 
-#include <cstdio>
-
 struct LocalDebugger::ScriptsProfiler {
 	struct ProfileInfoSort {
 		bool operator()(const ScriptLanguage::ProfilingInfo &p_left, const ScriptLanguage::ProfilingInfo &p_right) const {
@@ -147,7 +145,7 @@ void LocalDebugger::debug(bool p_can_continue, bool p_is_error_breakpoint) {
 		// Cache options
 		String variable_prefix = options["variable_prefix"];
 
-		if (line.is_empty() && !feof(stdin)) {
+		if (line.is_empty() && !OS::get_singleton()->is_stdin_eof()) {
 			print_line("\nDebugger Break, Reason: '" + script_lang->debug_get_error() + "'");
 			print_line("*Frame " + itos(current_frame) + " - " + script_lang->debug_get_stack_level_source(current_frame) + ":" + itos(script_lang->debug_get_stack_level_line(current_frame)) + " in function '" + script_lang->debug_get_stack_level_function(current_frame) + "'");
 			print_line("Enter \"help\" for assistance.");
@@ -281,7 +279,7 @@ void LocalDebugger::debug(bool p_can_continue, bool p_is_error_breakpoint) {
 			}
 
 		} else if (line == "q" || line == "quit" ||
-				(line.is_empty() && feof(stdin))) {
+				(line.is_empty() && OS::get_singleton()->is_stdin_eof())) {
 			// Do not stop again on quit
 			script_debugger->clear_breakpoints();
 			script_debugger->set_depth(-1);

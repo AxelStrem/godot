@@ -118,6 +118,10 @@ void OS::print(const char *p_format, ...) {
 	va_end(argp);
 }
 
+bool OS::is_stdin_eof() const {
+	return feof(stdin);
+}
+
 void OS::print_rich(const char *p_format, ...) {
 	if (!_stdout_enabled) {
 		return;
