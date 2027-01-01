@@ -187,6 +187,7 @@
 				Pressing works down to about half the height. Further than that in one go, or faster than about 0.15 meters per second, shapes get poor and it can fail.
 				A groove of a profile is only filled if it is about five times as wide as the spacing or more. Between bars 6 millimeters wide, 4 deep and 16 apart, that press 12 millimeters of soft material to 8, about 1 millimeter of groove is left after letting go with granules 2 millimeters apart, and almost none with 4. The edges of the mesh have to be shorter than the bars are wide as well.
 				[b]Note:[/b] A point much sharper than the spacing, such as the corner of a box under a soft body, can go into it by up to about a quarter of the spacing.
+				[b]Note:[/b] Material too soft to carry the weight of the body is taken to be stiffer, see [constant GranuleMaterial.TABLE_STIFFNESS].
 			</description>
 		</method>
 		<method name="split" qualifiers="const">

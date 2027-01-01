@@ -67,6 +67,12 @@ static constexpr float CONTACT_DAMPING = 0.2f;
 // Of a contact, as a multiple of the largest Young's modulus times the spacing.
 // Twice this would need shorter steps.
 static constexpr float CONTACT_STIFFNESS = 2.0f;
+// The least Young's modulus of a granule, as a multiple of the pressure that the
+// weight of the body makes at its foot. Softer material sinks into what it rests
+// on until its contacts are lost, and does not keep its volume. What flows needs
+// more, and hardly shows it, as the yield stress decides how far it spreads.
+static constexpr float MIN_STIFFNESS = 2.0f;
+static constexpr float MIN_FLOWING_STIFFNESS = 4.0f;
 // All as parts of the spacing: how far from a surface a point is told of it, how
 // far from it a point can sink in and still find the way back, and how far a
 // point may go before the search is done again.
@@ -1117,6 +1123,7 @@ bool GranuleSettler::_prepare(const GranuleState &p_state, double p_step_scale) 
 		_at(scales, i) = 1.0f;
 	}
 
+	const double foot_pressure = p_state.mass / p_state.volume * options.gravity * (high.y - low.y + spacing);
 	double max_stiffness = 0.0;
 	double shear_sum = 0.0;
 	double min_scale = 1.0;
@@ -1149,12 +1156,13 @@ bool GranuleSettler::_prepare(const GranuleState &p_state, double p_step_scale) 
 		_set_lane(moments[i / 4], i % 4, (shape.adjugate() * (1.0 / shape.determinant())).to_float());
 		_set_lane(rotations[i / 4], i % 4, p_state.rotations[i]);
 		_set_lane(flows[i / 4], i % 4, p_state.flows[i]);
-		max_stiffness = MAX(max_stiffness, double(stiffness[i]));
-		_at(shear, i) = stiffness[i] / YOUNG_FACTOR;
-		shear_sum += stiffness[i] / YOUNG_FACTOR;
+		const float young = MAX(stiffness[i], float(foot_pressure * (yield_stress[i] < foot_pressure ? MIN_FLOWING_STIFFNESS : MIN_STIFFNESS)));
+		max_stiffness = MAX(max_stiffness, double(young));
+		_at(shear, i) = young / YOUNG_FACTOR;
+		shear_sum += young / YOUNG_FACTOR;
 		_at(yields, i) = yield_stress[i];
 		// The most the shear stress of a granule can be is far below this.
-		flowing = flowing || yield_stress[i] < stiffness[i] * 10.0f;
+		flowing = flowing || yield_stress[i] < young * 10.0f;
 		first_scales[i] = _get_scale(p_state.settled_growth[i]);
 		last_scales[i] = _get_scale(p_state.growth[i]);
 		growing = growing || p_state.growth[i] != p_state.settled_growth[i];
@@ -1163,7 +1171,7 @@ bool GranuleSettler::_prepare(const GranuleState &p_state, double p_step_scale) 
 	mean_shear = shear_sum / count;
 	// A body goes on with the pressure that carries its own weight. What a lid
 	// pressed it with before is gone if the lid is, and would throw it apart.
-	const float weight_pressure = p_state.mass / p_state.volume * options.gravity * (high.y - low.y + spacing) / (BULK_FACTOR * mean_shear);
+	const float weight_pressure = foot_pressure / (BULK_FACTOR * mean_shear);
 	for (int32_t i = 0; i < count; i++) {
 		_at(held_pressures, i) = CLAMP(p_state.pressures[i], -weight_pressure, weight_pressure);
 	}
