@@ -133,6 +133,8 @@ class OS_Windows : public OS {
 
 	bool is_using_con_wrapper() const;
 
+	bool stdin_eof = false;
+
 	HashMap<String, int> encodings;
 	void _init_encodings();
 
@@ -151,6 +153,7 @@ protected:
 
 	virtual String get_stdin_string(int64_t p_buffer_size = 1024) override;
 	virtual PackedByteArray get_stdin_buffer(int64_t p_buffer_size = 1024) override;
+	virtual bool is_stdin_eof() const override { return stdin_eof; }
 	virtual StdHandleType get_stdin_type() const override;
 	virtual StdHandleType get_stdout_type() const override;
 	virtual StdHandleType get_stderr_type() const override;

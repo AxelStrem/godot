@@ -177,6 +177,7 @@ public:
 
 	virtual String get_stdin_string(int64_t p_buffer_size = 1024) = 0;
 	virtual PackedByteArray get_stdin_buffer(int64_t p_buffer_size = 1024) = 0;
+	virtual bool is_stdin_eof() const; // Whether the last `get_stdin_string()` found the end of the input.
 
 	virtual StdHandleType get_stdin_type() const { return STD_HANDLE_UNKNOWN; }
 	virtual StdHandleType get_stdout_type() const { return STD_HANDLE_UNKNOWN; }
