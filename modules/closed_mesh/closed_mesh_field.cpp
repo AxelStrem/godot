@@ -129,6 +129,7 @@ Ref<ClosedMeshField> ClosedMeshField::create_from_segments(const PackedVector3Ar
 			field->radii.push_back(radius);
 			segment.max_radius = MAX(segment.max_radius, radius);
 		}
+		field->second_blend = MAX(field->second_blend, MIN(field->max_blend, segment.blend));
 		field->max_blend = MAX(field->max_blend, segment.blend);
 		field->segments.push_back(segment);
 	}
@@ -233,8 +234,77 @@ ClosedMeshField::Value ClosedMeshField::_get_segments_value(const Vec3d &p_point
 	return result;
 }
 
-// The segments that can matter to any of the points.
-void ClosedMeshField::_find_near(const Vec3d *p_points, uint32_t p_count, LocalVector<int32_t> &r_near) const {
+// `p_rounding` is how far off the distances may be that are held against these,
+// for their size.
+ClosedMeshField::Bounds ClosedMeshField::_get_bounds(int32_t p_segment, const Vec3d &p_center, double p_spread, double p_min_radius, double p_rounding) const {
+	const Segment &segment = segments[p_segment];
+	const Vec3d from_start = p_center - segment.start;
+	const double along = CLAMP(from_start.dot(segment.axis), 0.0, segment.length);
+	const double distance = (from_start - segment.axis * along).length();
+	const double spread = p_spread + (distance + p_spread + segment.length + segment.max_radius) * p_rounding;
+	// The radii beside the ball.
+	const double from = MAX(along - spread, 0.0);
+	const double to = MIN(along + spread, segment.length);
+	double slope;
+	const double from_radius = _get_radius(p_segment, from, slope);
+	const double to_radius = _get_radius(p_segment, to, slope);
+	double least = MIN(from_radius, to_radius);
+	double most = MAX(from_radius, to_radius);
+	for (int k = 0; k < radius_count; k++) {
+		const double at = offsets[int64_t(p_segment) * radius_count + k];
+		if (at >= from && at <= to) {
+			const double radius = radii[int64_t(p_segment) * radius_count + k];
+			least = MIN(least, radius);
+			most = MAX(most, radius);
+		}
+	}
+	// The distance to something flat is between those to round segments as wide
+	// and as thin.
+	return { p_segment, distance - spread - MAX(most, p_min_radius), distance + spread - MAX(least * segment.flatness, p_min_radius) };
+}
+
+// Leaves out the segments that change nothing in `_get_segments_value`, not by a
+// bit, at any point of the ball the bounds are for. It goes by their order, as the
+// joining does: one that is itself too far to matter can still come between two
+// others and keep them from flowing into each other.
+void ClosedMeshField::_leave_out_idle(LocalVector<Bounds> &r_bounds) const {
+	// The value only ever goes down, so a segment does nothing if it is further
+	// than one before it by its blend distance.
+	uint32_t count = 0;
+	double least = Math::INF;
+	for (const Bounds &bounds : r_bounds) {
+		if (bounds.low > least + segments[bounds.segment].blend) {
+			continue;
+		}
+		least = MIN(least, bounds.high);
+		r_bounds[count++] = bounds;
+	}
+	// Joining takes the value no further below a distance than the join reaches.
+	// A segment nearer than all that by its own reach takes the place of all
+	// before it.
+	uint32_t first = 0;
+	double value = Math::INF;
+	double blend = 0.0;
+	for (uint32_t i = 0; i < count; i++) {
+		const Bounds &bounds = r_bounds[i];
+		const double own_blend = segments[bounds.segment].blend;
+		if (bounds.high + MIN(own_blend, blend) < value) {
+			first = i;
+			value = Math::INF;
+			blend = 0.0;
+		}
+		value = MIN(value, bounds.low - MIN(own_blend, second_blend));
+		blend = MAX(blend, own_blend);
+	}
+	for (uint32_t i = first; i < count; i++) {
+		r_bounds[i - first] = r_bounds[i];
+	}
+	r_bounds.resize(count - first);
+}
+
+// The segments that can matter to any of the points: to the value there, or to
+// the weights.
+void ClosedMeshField::_find_near(const Vec3d *p_points, uint32_t p_count, bool p_for_weights, LocalVector<int32_t> &r_near) const {
 	r_near.clear();
 	Vec3d center = { 0.0, 0.0, 0.0 };
 	for (uint32_t i = 0; i < p_count; i++) {
@@ -253,13 +323,25 @@ void ClosedMeshField::_find_near(const Vec3d *p_points, uint32_t p_count, LocalV
 		distances.push_back(distance);
 		least = MIN(least, distance);
 	}
+	LocalVector<Bounds> near_bounds;
+	double least_high = Math::INF;
 	for (uint32_t i = 0; i < segments.size(); i++) {
 		// Beyond one blend distance from the nearest a segment does nothing by
 		// itself, and beyond three nothing through those between them. The
 		// second is as far as `_get_weights` looks.
 		const double reach = MAX(max_blend * 3.0, segments[i].blend + segments[i].max_radius);
 		if (distances[i] - segments[i].max_radius <= least + spread * 2.0 + reach) {
-			r_near.push_back(i);
+			near_bounds.push_back(_get_bounds(i, center, spread, 0.0, 1e-9));
+			least_high = MIN(least_high, near_bounds[near_bounds.size() - 1].high);
+		}
+	}
+	if (!p_for_weights) {
+		_leave_out_idle(near_bounds);
+	}
+	for (const Bounds &bounds : near_bounds) {
+		const Segment &segment = segments[bounds.segment];
+		if (!p_for_weights || bounds.low <= least_high + segment.blend + segment.max_radius) {
+			r_near.push_back(bounds.segment);
 		}
 	}
 }
@@ -487,7 +569,7 @@ void ClosedMeshField::_get_normals(const Vec3d *p_points, uint32_t p_count, Vect
 			continue;
 		}
 		if (i % POINT_CHUNK == 0) {
-			_find_near(p_points + i, MIN(POINT_CHUNK, p_count - i), near_segments);
+			_find_near(p_points + i, MIN(POINT_CHUNK, p_count - i), false, near_segments);
 		}
 		r_normals[i] = _to_vector3(_get_normal(_get_segments_value(p_points[i], near_segments.ptr(), near_segments.size(), 0.0), p_points[i]));
 	}
@@ -516,7 +598,7 @@ void ClosedMeshField::_get_weights(const Vec3d *p_points, uint32_t p_count, int 
 			continue;
 		}
 		if (i % POINT_CHUNK == 0) {
-			_find_near(p_points + i, MIN(POINT_CHUNK, p_count - i), near_segments);
+			_find_near(p_points + i, MIN(POINT_CHUNK, p_count - i), true, near_segments);
 			distances.resize(near_segments.size());
 		}
 		double least = Math::INF;
@@ -660,9 +742,84 @@ Ref<ClosedMesh> ClosedMeshField::_create_segments_mesh(double p_cell_size) const
 		near_segments[filled[pair.block]++] = pair.segment;
 	}
 
+	// Of those, leave out the ones that do nothing in the block.
+	LocalVector<Bounds> near_bounds;
+	// The same for each eighth of a block.
+	constexpr int PART = FieldMesher::BLOCK / 2;
+	LocalVector<uint32_t> part_from;
+	part_from.reserve(block_count * 8 + 1);
+	LocalVector<int32_t> part_segments;
+	LocalVector<Bounds> part_bounds;
+	LocalVector<bool> is_sampled;
+	LocalVector<int32_t> sampled_segments;
+	uint32_t kept = 0;
+	uint32_t next_from = 0;
 	for (uint32_t i = 0; i < block_count; i++) {
-		_sample_block(get_first_sample(mesher.get_block_position(i)), p_cell_size, near_segments.ptr() + near_from[i], near_from[i + 1] - near_from[i], limit, mesher.get_block_values(i));
+		const uint32_t from = next_from;
+		next_from = near_from[i + 1];
+		const Vec3d first_sample = get_first_sample(mesher.get_block_position(i));
+		// The cells of the block and those beside them, which hold all polygons
+		// with a corner in the block.
+		const double middle = FieldMesher::BLOCK * 0.5 * p_cell_size;
+		const Vec3d center = first_sample + Vec3d{ middle, middle, middle };
+		const double spread = p_cell_size * ((FieldMesher::BLOCK * 0.5 + 1.0) * Math::sqrt(3.0) + 0.01);
+		near_bounds.clear();
+		bool outside = true;
+		int32_t around = -1;
+		for (uint32_t k = from; k < next_from; k++) {
+			const Bounds bounds = _get_bounds(near_segments[k], center, spread, min_radius, 1e-6);
+			outside = outside && bounds.low > MIN(segments[bounds.segment].blend, second_blend);
+			if (bounds.high < 0.0) {
+				around = bounds.segment;
+			}
+			near_bounds.push_back(bounds);
+		}
+		// Where no surface passes, only the side matters.
+		if (outside) {
+			near_bounds.clear();
+		} else if (around != -1) {
+			near_bounds.clear();
+			near_bounds.push_back({ around, 0.0, 0.0 });
+		} else {
+			_leave_out_idle(near_bounds);
+		}
+		near_from[i] = kept;
+		for (const Bounds &bounds : near_bounds) {
+			near_segments[kept++] = bounds.segment;
+		}
+
+		is_sampled.clear();
+		is_sampled.resize_initialized(near_bounds.size());
+		for (int part = 0; part < 8; part++) {
+			part_from.push_back(part_segments.size());
+			const Vec3d part_center = first_sample + Vec3d{ (part & 1) + 0.5, (part >> 1 & 1) + 0.5, (part >> 2) + 0.5 } * (PART * p_cell_size);
+			const double part_spread = p_cell_size * (PART * 0.5 * Math::sqrt(3.0) + 0.01);
+			part_bounds.clear();
+			for (const Bounds &bounds : near_bounds) {
+				part_bounds.push_back(_get_bounds(bounds.segment, part_center, part_spread, min_radius, 1e-6));
+			}
+			_leave_out_idle(part_bounds);
+			// What is left is in the same order.
+			uint32_t at = 0;
+			for (const Bounds &bounds : part_bounds) {
+				part_segments.push_back(bounds.segment);
+				while (near_bounds[at].segment != bounds.segment) {
+					at++;
+				}
+				is_sampled[at] = true;
+			}
+		}
+		// A segment that does nothing in one part does no harm there either.
+		sampled_segments.clear();
+		for (uint32_t k = 0; k < near_bounds.size(); k++) {
+			if (is_sampled[k]) {
+				sampled_segments.push_back(near_bounds[k].segment);
+			}
+		}
+		_sample_block(first_sample, p_cell_size, sampled_segments.ptr(), sampled_segments.size(), limit, mesher.get_block_values(i));
 	}
+	near_from[block_count] = kept;
+	part_from.push_back(part_segments.size());
 	mesher.find_inside();
 	// Along the thin rim of something flat a sample can be inside by itself. The
 	// samples nearest to the middle of a segment are all inside and hang together,
@@ -680,16 +837,18 @@ Ref<ClosedMesh> ClosedMeshField::_create_segments_mesh(double p_cell_size) const
 	const auto to_space = [&](const Vec3d &p_position) {
 		return (first + p_position) * p_cell_size;
 	};
-	const auto get_value = [&](const Vec3d &p_point, int32_t p_block) {
-		return _get_segments_value(p_point, near_segments.ptr() + near_from[p_block], near_from[p_block + 1] - near_from[p_block], min_radius);
-	};
 	LocalVector<int32_t> nearest;
 	nearest.reserve(mesher.patches.size());
 	for (FieldMesher::Patch &patch : mesher.patches) {
+		// The eighth of the block that its cell is in.
+		const Vector3i &block = mesher.get_block_position(patch.block);
+		const Vec3d in_block = patch.low * (1.0 / PART) - Vec3d{ double(block.x), double(block.y), double(block.z) } * 2.0;
+		const int part = (in_block.x >= 1.0 ? 1 : 0) + (in_block.y >= 1.0 ? 2 : 0) + (in_block.z >= 1.0 ? 4 : 0);
+		const uint32_t *from = part_from.ptr() + patch.block * 8 + part;
 		// Two steps towards the surface.
 		int32_t patch_nearest = 0;
 		for (int step = 0; step < 2; step++) {
-			const Value value = get_value(to_space(patch.position), patch.block);
+			const Value value = _get_segments_value(to_space(patch.position), part_segments.ptr() + from[0], from[1] - from[0], min_radius);
 			patch_nearest = value.nearest;
 			const double squared = value.gradient.length_squared();
 			if (!patch.movable || squared < 1e-6) {
@@ -733,7 +892,8 @@ Ref<ClosedMesh> ClosedMeshField::_create_segments_mesh(double p_cell_size) const
 		}
 		int32_t segment = nearest[patch];
 		if (!alike) {
-			segment = get_value((vertices_w[corners[0]] + vertices_w[corners[1]] + vertices_w[corners[2]]) * (1.0 / 3.0), mesher.patches[patch].block).nearest;
+			const uint32_t *from = near_from.ptr() + mesher.patches[patch].block;
+			segment = _get_segments_value((vertices_w[corners[0]] + vertices_w[corners[1]] + vertices_w[corners[2]]) * (1.0 / 3.0), near_segments.ptr() + from[0], from[1] - from[0], min_radius).nearest;
 		}
 		kinds.push_back(segments[segment].id);
 	}
@@ -856,7 +1016,7 @@ PackedFloat64Array ClosedMeshField::get_distances(const PackedVector3Array &p_po
 			continue;
 		}
 		if (i % POINT_CHUNK == 0) {
-			_find_near(points.ptr() + i, MIN(POINT_CHUNK, points.size() - i), near_segments);
+			_find_near(points.ptr() + i, MIN(POINT_CHUNK, points.size() - i), false, near_segments);
 		}
 		distances_w[i] = _get_segments_value(points[i], near_segments.ptr(), near_segments.size(), 0.0).value;
 	}

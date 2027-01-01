@@ -66,6 +66,13 @@ class ClosedMeshField : public RefCounted {
 		int32_t nearest;
 	};
 
+	// Between what the distance to a segment is at all points of a ball.
+	struct Bounds {
+		int32_t segment;
+		double low;
+		double high;
+	};
+
 	bool is_grid = false;
 
 	LocalVector<Segment> segments;
@@ -74,6 +81,8 @@ class ClosedMeshField : public RefCounted {
 	LocalVector<double> offsets;
 	LocalVector<double> radii;
 	double max_blend = 0.0;
+	// The greatest but for one segment. No join reaches further, as it takes two.
+	double second_blend = 0.0;
 
 	PackedFloat32Array samples;
 	Vector3i dimensions;
@@ -83,7 +92,9 @@ class ClosedMeshField : public RefCounted {
 	double _get_radius(int32_t p_segment, double p_along, double &r_slope) const;
 	double _get_segment_distance(int32_t p_segment, const Vec3d &p_point, double p_min_radius, Vec3d &r_gradient) const;
 	Value _get_segments_value(const Vec3d &p_point, const int32_t *p_near, uint32_t p_near_count, double p_min_radius) const;
-	void _find_near(const Vec3d *p_points, uint32_t p_count, LocalVector<int32_t> &r_near) const;
+	Bounds _get_bounds(int32_t p_segment, const Vec3d &p_center, double p_spread, double p_min_radius, double p_rounding) const;
+	void _leave_out_idle(LocalVector<Bounds> &r_bounds) const;
+	void _find_near(const Vec3d *p_points, uint32_t p_count, bool p_for_weights, LocalVector<int32_t> &r_near) const;
 	void _sample_block(const Vec3d &p_first, double p_cell_size, const int32_t *p_near, uint32_t p_near_count, double p_limit, float *r_values) const;
 
 	double _get_sample(int p_x, int p_y, int p_z) const;
