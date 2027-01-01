@@ -594,7 +594,7 @@ const Variant *Dictionary::next(const Variant *p_key) const {
 	}
 	Variant tmpk;
 	const Variant *key = _p->typed_key.validate(*p_key, tmpk);
-	ERR_FAIL_COND_V_MSG(!key, nullptr, _p->typed_value.error_string(*p_key, "key"));
+	ERR_FAIL_COND_V_MSG(!key, nullptr, _p->typed_key.error_string(*p_key, "key"));
 
 	HashMap<Variant, Variant, HashMapHasherDefault, StringLikeVariantComparator>::Iterator E = _p->variant_map.find(*key);
 
